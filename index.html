@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIOBUZZ – Simulador de Match</title>
+<meta name="claude:search" content="Simulador 3D de un match de robótica BIOBUZZ: configuras los parámetros del lanzador (ángulo, RPM, flywheel, arrastre, variación) y la velocidad del robot, y conduces una caja con ruedas durante 2 minutos. Recoges POLLEN y NECTAR, los lanzas a la HIVE, colocas en FLOWERS y al final ves el puntaje. Parecido a un juego de práctica de FIRST Tech Challenge.">
+<style>
+  :root{
+    --red:#d6002a; --red-soft:#fde8ec; --blue:#1f5fd6; --ink:#1b1d22; --muted:#6b7280;
+    --card:#ffffff; --bg:#f2f3f5; --line:#e3e5e9; --green:#1e8a3c; --yellow:#f2c200;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+  button{font:inherit;cursor:pointer}
+  .hidden{display:none !important}
+
+  /* ---------- SETUP ---------- */
+  #setup{position:fixed;inset:0;overflow:auto;background:var(--bg);z-index:20}
+  .wrap{max-width:1280px;margin:0 auto;padding:22px}
+  header.top{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+  header.top h1{margin:0;font-size:26px;letter-spacing:.5px}
+  header.top h1 span{color:var(--red)}
+  header.top p{margin:0;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:330px 330px 1fr;gap:16px;align-items:start}
+  @media (max-width:1100px){.grid{grid-template-columns:1fr 1fr}.grid .side{grid-column:1/-1}}
+  @media (max-width:720px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .card h2{font-size:16px;margin:0 0 12px}
+  .field{margin-bottom:13px}
+  .field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
+  .field .row{display:flex;gap:10px;align-items:center}
+  .field input[type=range]{flex:1;accent-color:var(--red)}
+  .field input[type=number]{width:78px;padding:6px 7px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:14px}
+  .check{display:flex;gap:8px;align-items:center;font-size:14px;margin:8px 0}
+  .check input{accent-color:var(--red);width:16px;height:16px}
+  .stat{background:var(--red-soft);color:var(--red);border-radius:10px;padding:12px 14px;font-weight:700;font-size:18px;margin-top:10px}
+  .stat small{display:block;font-weight:500;font-size:12px;color:#8a2236;margin-top:2px}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .btn{border:0;border-radius:8px;padding:11px 18px;font-weight:700;background:#e9eaee;color:var(--ink)}
+  .btn.primary{background:var(--red);color:#fff;font-size:16px;padding:13px 24px}
+  .btn.primary:hover{filter:brightness(1.07)}
+  canvas#chart{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+  .legend{display:flex;gap:16px;font-size:13px;color:var(--muted);margin:8px 0 2px;flex-wrap:wrap}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+  .keys{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:13.5px;margin-top:6px}
+  kbd{background:#f1f2f4;border:1px solid #d6d8dd;border-bottom-width:2px;border-radius:5px;padding:1px 6px;font-size:12px;font-family:inherit;white-space:nowrap}
+  .note{font-size:12.5px;color:var(--muted);line-height:1.5}
+  .pts{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+  .pts td{padding:3px 0;border-bottom:1px solid var(--line)}
+  .pts td:last-child{text-align:right;font-weight:700}
+
+  /* ---------- GAME ---------- */
+  #game{position:fixed;inset:0;background:#15171c}
+  #game canvas.three{display:block}
+  .hud{position:absolute;pointer-events:none;color:#fff;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+  #hudTop{top:10px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:stretch}
+  .pill{background:rgba(15,17,22,.78);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:8px 16px;text-align:center}
+  .pill .lab{font-size:11px;font-weight:600;opacity:.75;letter-spacing:.6px;text-transform:uppercase}
+  #timer{font-size:34px;font-variant-numeric:tabular-nums;line-height:1.05}
+  #timer.warn{color:#ffcc33} #timer.crit{color:#ff5a6e}
+  #scoreRed{font-size:30px;color:#ff6b80;font-variant-numeric:tabular-nums;line-height:1.1}
+  #phaseLab{font-size:13px;margin-top:2px}
+  #hudLeft{top:10px;left:10px;width:265px}
+  #hudLeft .pill{text-align:left;margin-bottom:8px}
+  .held{display:flex;gap:7px;margin-top:6px;min-height:30px;align-items:center}
+  .ball{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:inset -4px -5px 7px rgba(0,0,0,.3)}
+  .ball.small{width:21px;height:21px}
+  .ball.empty{border-style:dashed;border-color:rgba(255,255,255,.3);background:transparent;box-shadow:none}
+  .kv{display:flex;justify-content:space-between;font-size:13px;margin:3px 0;font-weight:500}
+  .kv b{font-variant-numeric:tabular-nums}
+  #hudRight{top:10px;right:10px}
+  #minimap{width:220px;height:220px;border-radius:10px;border:1px solid rgba(255,255,255,.18);display:block;background:#2a2d33}
+  #hudBottom{bottom:10px;left:50%;transform:translateX(-50%);font-size:12.5px;font-weight:500;background:rgba(15,17,22,.7);padding:7px 14px;border-radius:10px;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis}
+  #toasts{position:absolute;top:110px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+  .toast{background:rgba(15,17,22,.85);color:#fff;padding:8px 16px;border-radius:9px;font-weight:700;font-size:15px;transition:opacity .5s,transform .5s}
+  .toast.good{background:rgba(30,138,60,.92)} .toast.bad{background:rgba(214,0,42,.92)} .toast.info{background:rgba(31,95,214,.92)} .toast.gold{background:rgba(200,150,0,.95)}
+  #bigmsg{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);font-size:110px;font-weight:900;color:#fff;text-shadow:0 4px 18px rgba(0,0,0,.6);pointer-events:none}
+  .overlay{position:absolute;inset:0;background:rgba(10,12,16,.6);display:flex;align-items:center;justify-content:center;z-index:5}
+  .modal{background:#fff;color:var(--ink);border-radius:14px;padding:24px 28px;min-width:340px;max-width:620px;width:92vw;max-height:92vh;overflow:auto}
+  .modal h2{margin:0 0 4px;font-size:24px}
+  .modal .sub{color:var(--muted);margin-bottom:14px;font-size:14px}
+  .res{width:100%;border-collapse:collapse;font-size:14.5px}
+  .res td{padding:7px 4px;border-bottom:1px solid var(--line)}
+  .res td.n{text-align:center;color:var(--muted)}
+  .res td.p{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+  .res tr.total td{font-size:20px;border-bottom:0;color:var(--red);padding-top:12px}
+  .rp{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
+  .rp span{padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700;background:#eef0f3;color:#8b8f97}
+  .rp span.on{background:#e3f5e8;color:var(--green)}
+</style>
+</head>
+<body>
+
+<!-- ======================= PANTALLA DE AJUSTES ======================= -->
+<div id="setup">
+  <div class="wrap">
+    <header class="top">
+      <h1>BIO<span>BUZZ</span> · Simulador de Match</h1>
+      <p>Configura tu lanzador y tu robot, luego conduce durante el TELEOP de 2:00 y obtén el puntaje.</p>
+    </header>
+    <div class="grid">
+      <div class="card">
+        <h2>Parámetros de lanzamiento</h2>
+        <div id="formLaunch"></div>
+        <div class="stat" id="velStat">Velocidad de lanzamiento: –</div>
+      </div>
+      <div class="card">
+        <h2>Robot</h2>
+        <div id="formRobot"></div>
+        <h2 style="margin-top:18px">Partida</h2>
+        <div id="formGame"></div>
+        <label class="check"><input type="checkbox" id="optPreview" checked> Mostrar trayectoria prevista (ayuda de puntería)</label>
+        <label class="check"><input type="checkbox" id="optPractice"> Modo práctica (sin límite de tiempo)</label>
+        <div class="btns">
+          <button class="btn primary" id="btnStart">▶ Iniciar match</button>
+          <button class="btn" id="btnDefaults">Restablecer</button>
+        </div>
+      </div>
+      <div class="side">
+        <div class="card">
+          <h2>Vista lateral del tiro (sin variación)</h2>
+          <canvas id="chart" width="720" height="330"></canvas>
+          <div class="legend">
+            <span><i class="dot" style="background:#e0b400"></i>POLLEN (2.8″, 25 g)</span>
+            <span><i class="dot" style="background:#d6002a"></i>NECTAR (3.6″, 45 g)</span>
+            <span><i class="dot" style="background:#1e8a3c"></i>Altura del centro de la CELL</span>
+          </div>
+          <div class="note" id="chartNote"></div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <h2>Controles</h2>
+          <div class="keys">
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Mover (relativo a la cámara)</span>
+            <span><kbd>Q</kbd><kbd>E</kbd> / <kbd>←</kbd><kbd>→</kbd></span><span>Girar el robot</span>
+            <span><kbd>Espacio</kbd></span><span>Lanzar el elemento del frente</span>
+            <span><kbd>I</kbd></span><span>Intake encendido / apagado (recoge del piso y de la base de las FLOWERS)</span>
+            <span><kbd>R</kbd></span><span>Colocar elemento en la FLOWER de enfrente</span>
+            <span><kbd>G</kbd></span><span>Soltar elemento al piso (para el GARDEN)</span>
+            <span><kbd>Tab</kbd></span><span>Rotar el orden de los elementos cargados</span>
+            <span><kbd>↑</kbd><kbd>↓</kbd></span><span>Subir / bajar RPM en vivo (±100)</span>
+            <span><kbd>C</kbd></span><span>Cambiar cámara (piloto · seguimiento · cenital)</span>
+            <span><kbd>T</kbd> · <kbd>P</kbd></span><span>Trayectoria prevista · Pausa</span>
+          </div>
+          <p class="note">Gamepad: stick izq. mover, stick der. girar, RT/A lanzar, X colocar, B soltar, Y rotar, LB intake, cruceta ↑↓ RPM, Start pausa.</p>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <h2>Puntaje (Manual TU12, tabla 10‑2 · TELEOP)</h2>
+          <table class="pts">
+            <tr><td>HIVE TIP</td><td>20</td></tr>
+            <tr><td>POLLEN/NECTAR en la CELL hacia arriba (al final)</td><td>2 c/u</td></tr>
+            <tr><td>Bonus NECTAR inferior en FLOWER</td><td>5</td></tr>
+            <tr><td>POLLEN/NECTAR en FLOWER propia (NECTAR superior tuya)</td><td>2 c/u</td></tr>
+            <tr><td>POLLEN/NECTAR en tu GARDEN</td><td>1 c/u</td></tr>
+            <tr><td>PARK en tu LOADING ZONE</td><td>5</td></tr>
+          </table>
+          <p class="note">Simulación de un solo robot ROJO, sin compañero ni rivales; no incluye AUTO. Cada TIP libera un NECTAR en tu LOADING ZONE y con 1:00 restante entran todos. NECTAR en FLOWERS antes de 1:00 = MAJOR FOUL (G410). Máximo 4 elementos a la vez (G407). La masa necesaria para un TIP no está en el manual: ajústala según tus pruebas.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= JUEGO ======================= -->
+<div id="game" class="hidden">
+  <div id="hudTop" class="hud">
+    <div class="pill"><div class="lab">Tiempo</div><div id="timer">2:00</div><div id="phaseLab">TELEOP</div></div>
+    <div class="pill"><div class="lab">Alianza roja</div><div id="scoreRed">0</div><div id="tipLab" style="font-size:13px">TIPS 0</div></div>
+  </div>
+  <div id="hudLeft" class="hud">
+    <div class="pill">
+      <div class="lab">Carga (máx. 4)</div>
+      <div class="held" id="heldBox"></div>
+      <div class="kv"><span>Intake</span><b id="intakeLab">ON</b></div>
+    </div>
+    <div class="pill">
+      <div class="lab">Lanzador</div>
+      <div class="kv"><span>RPM</span><b id="rpmLab">–</b></div>
+      <div class="kv"><span>Velocidad</span><b id="velLab">–</b></div>
+      <div class="kv"><span>Distancia a tu CELL</span><b id="distLab">–</b></div>
+      <div class="kv"><span>Predicción</span><b id="predLab">–</b></div>
+      <div class="kv"><span>Tiros / limpios</span><b id="shotLab">0 / 0</b></div>
+      <div class="kv"><span>NECTAR en reserva</span><b id="resLab">5</b></div>
+    </div>
+  </div>
+  <div id="hudRight" class="hud"><canvas id="minimap" width="440" height="440"></canvas></div>
+  <div id="toasts"></div>
+  <div id="bigmsg" class="hud"></div>
+  <div id="hudBottom" class="hud">WASD mover · Q/E girar · Espacio lanzar · I intake · R colocar en FLOWER · G soltar · Tab rotar carga · ↑↓ RPM · C cámara · T trayectoria · P pausa</div>
+
+  <div id="pauseOv" class="overlay hidden">
+    <div class="modal" style="max-width:380px;text-align:center">
+      <h2>Pausa</h2>
+      <div class="btns" style="justify-content:center;flex-direction:column">
+        <button class="btn primary" id="btnResume">Reanudar</button>
+        <button class="btn" id="btnRestart">Reiniciar match</button>
+        <button class="btn" id="btnFinish">Terminar y ver puntaje</button>
+        <button class="btn" id="btnSettings">Volver a ajustes</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="resultOv" class="overlay hidden">
+    <div class="modal">
+      <h2>Resultado del match</h2>
+      <div class="sub" id="resSub"></div>
+      <table class="res" id="resTable"></table>
+      <div class="rp" id="rpBox"></div>
+      <div class="note" id="resNote"></div>
+      <div class="btns">
+        <button class="btn primary" id="btnAgain">Jugar de nuevo</button>
+        <button class="btn" id="btnBack">Cambiar parámetros</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script>window.THREE||document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"><\/script>')</script>
+<script src="sim.js"></script>
+</body>
+</html>
