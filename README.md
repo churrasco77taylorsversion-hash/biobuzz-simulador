@@ -5,7 +5,9 @@ Configuras los parámetros de tu lanzador y de tu robot, conduces una caja gené
 
 ## Cómo usarlo
 
-Descarga el repositorio y abre `index.html` con doble clic (Chrome, Edge o Firefox). No necesita servidor ni internet.
+**Jugar en línea:** https://churrasco77taylorsversion-hash.github.io/biobuzz-simulador/
+
+O bien, descarga el repositorio y abre `index.html` con doble clic (Chrome, Edge o Firefox). No necesita servidor ni internet.
 
 ## Qué incluye
 
