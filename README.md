@@ -1,3 +1,5 @@
+<img src="logo.png" width="110" alt="Logo del equipo">
+
 # BIOBUZZ – Simulador de Match
 
 Simulador 3D en el navegador para practicar el TELEOP (2:00) de **BIOBUZZ** (FIRST Tech Challenge, temporada 2026‑27, Manual TU12).
@@ -13,6 +15,8 @@ O bien, descarga el repositorio y abre `index.html` con doble clic (Chrome, Edge
 
 - **Parámetros de lanzamiento:** altura, ángulo, offset de mira, diámetro y RPM del flywheel, coeficiente de arrastre y desviaciones estándar de velocidad, ángulo y mira. Una gráfica lateral muestra a qué distancia conviene tirar.
 - **Parámetros del robot:** velocidad máxima (m/s), aceleración (m/s²), velocidad de giro y tiempo entre lanzamientos.
+- **Tracción:** Mecanum Drive (se mueve en cualquier dirección) o Tank Drive (solo avanza/retrocede y gira, con orugas).
+- **Recolección:** automática (intake siempre encendido), manual (recoge solo mientras mantienes Shift/J) o sin recolección del piso (solo saca POLLEN de las FLOWERS).
 - **Bots opcionales:** compañero rojo, 2 rivales azules o match completo 2 vs 2, con nivel fácil, normal o difícil. Los bots recogen, lanzan a su HIVE, colocan NECTAR en las FLOWERS después de 1:00 y vuelven a hacer PARK al final.
 - **Campo 3D** con las medidas del manual: HIVE con TIP biestable, 4 FLOWERS, GARDENS, LOADING ZONES y elementos (40 POLLEN, NECTAR rojo y azul).
 - **Física del tiro** con gravedad y arrastre cuadrático; entrada limpia, rebote en el borde o fallo según el pentágono de la abertura de la CELL.
@@ -24,10 +28,11 @@ O bien, descarga el repositorio y abre `index.html` con doble clic (Chrome, Edge
 
 | Tecla | Acción |
 |---|---|
-| W A S D | Mover (relativo a la cámara) |
+| W A S D | Mover relativo a la cámara (Mecanum) · en Tank: W/S avanzar, A/D girar |
 | Q / E, ← / → | Girar |
 | Espacio | Lanzar |
-| I | Intake on/off |
+| I | Intake on/off (modo automático) |
+| Shift / J (mantener) | Recoger (modos manual y sin piso) |
 | R | Colocar en la FLOWER de enfrente |
 | G | Soltar elemento al piso |
 | Tab | Rotar orden de la carga |

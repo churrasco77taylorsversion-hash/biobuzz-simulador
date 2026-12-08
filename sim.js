@@ -79,7 +79,7 @@ let S = loadSettings();
 function loadSettings() {
   const s = {};
   ALLSPEC.forEach(p => s[p.k] = p.d);
-  s.preview = true; s.practice = false; s.bots = 'none'; s.botLevel = 'normal';
+  s.preview = true; s.practice = false; s.bots = 'none'; s.botLevel = 'normal'; s.drive = 'mecanum'; s.intakeMode = 'auto';
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
     // ajustes antiguos en in/s → m/s
@@ -129,8 +129,9 @@ function buildForm(containerId, list) {
     const f = document.createElement('div'); f.className = 'field';
     f.innerHTML = `<label>${p.l}</label><div class="row"><input type="range" min="${p.min}" max="${p.max}" step="${p.step}"><input type="number" min="${p.min}" max="${p.max}" step="${p.step}"></div>`;
     const [rg, nb] = f.querySelectorAll('input');
-    rg.value = nb.value = S[p.k];
-    const set = v => { v = clamp(parseFloat(v), p.min, p.max); if (isNaN(v)) return; S[p.k] = v; rg.value = v; saveSettings(); refreshSetup(); };
+    const fill = () => rg.style.setProperty('--p', ((rg.value - p.min) / (p.max - p.min) * 100) + '%');
+    rg.value = nb.value = S[p.k]; fill();
+    const set = v => { v = clamp(parseFloat(v), p.min, p.max); if (isNaN(v)) return; S[p.k] = v; rg.value = v; fill(); saveSettings(); refreshSetup(); };
     rg.addEventListener('input', () => { nb.value = rg.value; set(rg.value); });
     nb.addEventListener('change', () => set(nb.value));
     box.appendChild(f);
@@ -141,11 +142,18 @@ function initSetup() {
   buildForm('formRobot', SPEC.robot);
   buildForm('formGame', SPEC.game);
   $('optPreview').checked = S.preview; $('optPractice').checked = S.practice;
-  $('optBots').value = S.bots; $('optLevel').value = S.botLevel;
-  $('optPreview').onchange = e => { S.preview = e.target.checked; saveSettings(); };
-  $('optPractice').onchange = e => { S.practice = e.target.checked; saveSettings(); };
-  $('optBots').onchange = e => { S.bots = e.target.value; saveSettings(); };
-  $('optLevel').onchange = e => { S.botLevel = e.target.value; saveSettings(); };
+  $('optPreview').onchange = e => { S.preview = e.target.checked; saveSettings(); refreshSetup(); };
+  $('optPractice').onchange = e => { S.practice = e.target.checked; saveSettings(); refreshSetup(); };
+  [['drive', 'drive'], ['intakeMode', 'intakeMode'], ['bots', 'bots'], ['level', 'botLevel']].forEach(([name, key]) => {
+    document.querySelectorAll(`input[name=${name}]`).forEach(r => {
+      r.checked = r.value === S[key];
+      r.onchange = () => { if (r.checked) { S[key] = r.value; saveSettings(); refreshSetup(); } };
+    });
+  });
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === b.dataset.tab));
+  });
   $('btnDefaults').onclick = () => { try { localStorage.removeItem(STORE_KEY); } catch (e) {} S = loadSettings(); initSetup(); };
   $('btnStart').onclick = startGame;
   refreshSetup();
@@ -163,24 +171,60 @@ function flight2D(type) {
   }
   return pts;
 }
+function renderKeys() {
+  const k = s => s.split(' ').map(x => `<kbd>${x}</kbd>`).join('');
+  const rows = [
+    S.drive === 'tank' ? [k('W S'), 'Avanzar / retroceder (en la dirección del robot)'] : [k('W A S D'), 'Mover respecto a la cámara'],
+    S.drive === 'tank' ? [k('A D') + ' ' + k('Q E'), 'Girar el robot'] : [k('Q E') + ' ' + k('← →'), 'Girar el robot'],
+    [k('Espacio'), 'Lanzar el elemento del frente'],
+    S.intakeMode === 'auto' ? [k('I'), 'Intake encendido / apagado'] : [k('Shift') + ' ' + k('J'), S.intakeMode === 'manual' ? 'Mantener para recoger' : 'Mantener para sacar POLLEN de una FLOWER'],
+    [k('R'), 'Colocar en la FLOWER de enfrente'],
+    [k('G'), 'Soltar un elemento al piso'],
+    [k('Tab'), 'Rotar el orden de la carga'],
+    [k('↑ ↓'), 'RPM ±100 en vivo'],
+    [k('1') + '–' + k('4') + ' ' + k('C'), 'Cámaras: piloto, seguimiento, cenital, público'],
+    ['Rueda · ' + k('+ −'), 'Zoom'],
+    ['Arrastrar', 'Girar la vista (doble clic o ' + k('0') + ' restablece)'],
+    [k('T') + ' ' + k('P'), 'Trayectoria prevista · Pausa'],
+  ];
+  $('keysBox').innerHTML = rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
+  $('padNote').textContent = 'Gamepad: ' + (S.drive === 'tank' ? 'stick izq. ↕ avanzar, stick der. ↔ girar' : 'stick izq. mover, stick der. girar') +
+    ', RT/A lanzar, X colocar, B soltar, Y rotar carga, ' + (S.intakeMode === 'auto' ? 'LB intake on/off' : 'mantener LB/RB para recoger') + ', cruceta ↑↓ RPM y ←→ zoom, Back cámara, Start pausa.';
+}
 function cellCenterHeight() { return PIVOT_Z + rotX(HIVE_TILT, 0, 18, 4)[2]; }
 
 function refreshSetup() {
   const v = launchSpeedIn(S.rpm, S.flyD);
-  $('velStat').innerHTML = `Velocidad de lanzamiento: ${ms(v).toFixed(2)} m/s<small>${ftps(v).toFixed(1)} ft/s · v = ½·π·D·RPM/60 · robot: ${S.maxSpeedMs.toFixed(2)} m/s máx.</small>`;
+  $('velStat').innerHTML = `<div class="big">${ms(v).toFixed(2)} m/s</div><small>Velocidad de salida de la pieza · ${ftps(v).toFixed(1)} ft/s · v = ½·π·D·RPM/60</small>`;
+  const BOTS_TXT = { none: 'Solo tú', partner: '+ compañero bot', rivals: '+ 2 rivales bot', full: '2 vs 2 con bots' };
+  const INT_TXT = { auto: 'intake automático', manual: 'intake manual', none: 'sin intake de piso' };
+  const lvl = (BOT_LEVELS[S.botLevel] || BOT_LEVELS.normal).label;
+  $('chips').innerHTML = [
+    `<b>${ms(v).toFixed(2)} m/s</b> de tiro`,
+    `<b>${S.drive === 'tank' ? 'Tank' : 'Mecanum'}</b> · ${S.maxSpeedMs.toFixed(2)} m/s`,
+    INT_TXT[S.intakeMode] || '',
+    `<b>${BOTS_TXT[S.bots]}</b>${S.bots === 'none' ? '' : ' · ' + lvl}`,
+  ].map(t => `<span class="chip">${t}</span>`).join('');
+  $('driveHint').textContent = S.drive === 'tank'
+    ? 'Tank: solo avanza y retrocede en la dirección del robot y gira sobre sí mismo; no se desliza de lado. W/S avanzar, A/D o Q/E girar.'
+    : 'Mecanum: se mueve en cualquier dirección sin girar (strafe) y gira aparte. WASD mover respecto a la cámara, Q/E girar.';
+  $('intakeHint').textContent = { auto: 'El intake está siempre encendido y recoge lo que toca con el frente (I lo apaga o enciende).',
+    manual: 'Solo recoge mientras mantienes Shift o J (gamepad: LB o RB). Útil si tu sistema no recolecta solo.',
+    none: 'Tu robot no puede tomar elementos del piso; solo saca POLLEN de la base de las FLOWERS manteniendo Shift o J.' }[S.intakeMode];
+  renderKeys();
   const c = $('chart'), g = c.getContext('2d'), W = c.width, H = c.height;
   const pad = { l: 46, r: 16, t: 14, b: 36 }, maxX = 180, maxZ = 110;
   const X = x => pad.l + x / maxX * (W - pad.l - pad.r), Z = z => H - pad.b - z / maxZ * (H - pad.t - pad.b);
-  g.clearRect(0, 0, W, H); g.font = '12px system-ui'; g.fillStyle = '#6b7280'; g.strokeStyle = '#eceef1'; g.lineWidth = 1;
+  g.clearRect(0, 0, W, H); g.font = '12px Inter, system-ui'; g.fillStyle = '#9aa6c8'; g.strokeStyle = '#26305a'; g.lineWidth = 1;
   for (let x = 0; x <= maxX; x += 24) { g.beginPath(); g.moveTo(X(x), Z(0)); g.lineTo(X(x), Z(maxZ)); g.stroke(); g.fillText(x, X(x) - 8, H - pad.b + 16); }
   for (let z = 0; z <= maxZ; z += 12) { g.beginPath(); g.moveTo(X(0), Z(z)); g.lineTo(X(maxX), Z(z)); g.stroke(); g.fillText(z, 12, Z(z) + 4); }
   g.fillText('distancia horizontal al centro de la CELL (in)', W / 2 - 120, H - 4);
   g.save(); g.translate(11, H / 2 + 30); g.rotate(-Math.PI / 2); g.fillText('altura (in)', 0, 0); g.restore();
   const hc = cellCenterHeight();
-  g.strokeStyle = '#1e8a3c'; g.setLineDash([6, 5]); g.lineWidth = 1.5;
+  g.strokeStyle = '#4ade80'; g.setLineDash([6, 5]); g.lineWidth = 1.5;
   g.beginPath(); g.moveTo(X(0), Z(hc)); g.lineTo(X(maxX), Z(hc)); g.stroke(); g.setLineDash([]);
   const notes = [];
-  [['pollen', '#e0b400'], ['nectar', '#d6002a']].forEach(([t, col]) => {
+  [['pollen', '#f2c200'], ['nectar', '#ff4a4a']].forEach(([t, col]) => {
     const pts = flight2D(t);
     g.strokeStyle = col; g.lineWidth = 2.5; g.beginPath();
     pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Z(p[1])) : g.moveTo(X(p[0]), Z(p[1]))); g.stroke();
@@ -190,7 +234,8 @@ function refreshSetup() {
       if (pts[i - 1][1] < hc && pts[i][1] >= hc && crossUp === null) crossUp = pts[i][0];
       if (pts[i - 1][1] >= hc && pts[i][1] < hc) cross = pts[i][0];
     }
-    if (cross !== null) { g.fillStyle = col; g.beginPath(); g.arc(X(cross), Z(hc), 5, 0, 7); g.fill(); }
+    if (cross !== null) { g.fillStyle = col; g.fillRect(X(cross) - 5, Z(hc) - 5, 10, 10); }
+    g.fillStyle = '#9aa6c8';
     const name = PIECES[t].label;
     if (apex < hc) notes.push(`<b>${name}</b>: no alcanza la altura de la CELL (máx. ${apex.toFixed(0)} in) – sube RPM o ángulo.`);
     else notes.push(`<b>${name}</b>: cruza la altura de la CELL bajando a ≈ <b>${cross ? cross.toFixed(0) : '–'} in</b> (subiendo a ≈ ${crossUp ? crossUp.toFixed(0) : '–'} in). Altura máx. ${apex.toFixed(0)} in.`);
@@ -356,10 +401,17 @@ function buildRobot(R) {
   const g = new THREE.Group();
   g.add(boxMesh(18, 18, 4, 0x2e3138, 0, 0, 3.5));
   g.add(boxMesh(18.6, 18.6, 2.6, COLORS[R.color], 0, 0, 2.6));
-  [[-6, 9.3], [6, 9.3], [-6, -9.3], [6, -9.3]].forEach(([x, y]) => {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 1.6, 18), mat(0x111111, { roughness: 0.9 }));
-    w.position.set(x, y, 2); w.castShadow = true; g.add(w);
-  });
+  if (R.drive === 'tank') { // orugas
+    [9.4, -9.4].forEach(y => {
+      g.add(boxMesh(18, 2, 3.4, 0x151515, 0, y, 1.9, { roughness: 0.95 }));
+      for (let x = -7.5; x <= 7.5; x += 2.5) g.add(boxMesh(0.7, 2.2, 3.6, 0x2b2b2b, x, y, 1.9));
+    });
+  } else {
+    [[-6, 9.3], [6, 9.3], [-6, -9.3], [6, -9.3]].forEach(([x, y]) => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 1.6, 18), mat(0x111111, { roughness: 0.9 }));
+      w.position.set(x, y, 2); w.castShadow = true; g.add(w);
+    });
+  }
   g.add(boxMesh(15, 15, 6, R.isPlayer ? 0x3a3e46 : 0x4b4f57, -1, 0, 8.5));
   const roller = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 15, 14), mat(0x22c55e, { roughness: 0.5 }));
   roller.position.set(9.6, 0, 3); g.add(roller); g.userData.roller = roller;
@@ -384,7 +436,9 @@ function makeRobot(color, x, y, h, opts) {
     isPlayer: !!opts.player, isBot: !opts.player, name: opts.name };
   if (R.isPlayer) {
     R.maxSpeed = S.maxSpeedMs * IN_PER_M; R.accel = S.accelMs * IN_PER_M; R.turnRate = S.turnRate; R.fireDelay = S.fireDelay;
+    R.drive = S.drive; R.intakeMode = S.intakeMode; R.intake = S.intakeMode === 'auto';
   } else {
+    R.drive = 'mecanum'; R.intakeMode = 'auto';
     const L = BOT_LEVELS[S.botLevel] || BOT_LEVELS.normal; R.level = L;
     R.maxSpeed = L.speed * IN_PER_M; R.accel = L.accel * IN_PER_M; R.turnRate = L.turn; R.fireDelay = L.fire;
     R.ai = { mode: 'idle', think: rand(0.1, 0.4), goal: null, stuckT: 0, escape: null };
@@ -621,6 +675,10 @@ function updateRobot(R, dt, cmd) {
   }
   const dvx = tx - R.vx, dvy = ty - R.vy, dv = Math.hypot(dvx, dvy), maxDv = R.accel * dt * (R.disabled ? 3 : 1);
   if (dv > maxDv) { R.vx += dvx / dv * maxDv; R.vy += dvy / dv * maxDv; } else { R.vx = tx; R.vy = ty; }
+  if (R.drive === 'tank') { // las orugas no se deslizan de lado
+    const fx = Math.cos(R.h), fy = Math.sin(R.h), along = R.vx * fx + R.vy * fy, k = Math.min(1, 22 * dt);
+    R.vx -= (R.vx - along * fx) * k; R.vy -= (R.vy - along * fy) * k;
+  }
   const maxDw = 17 * dt * Math.max(1, R.turnRate / 180);
   R.w += clamp(tw - R.w, -maxDw, maxDw);
   R.x += R.vx * dt; R.y += R.vy * dt; R.h = wrapAng(R.h + R.w * dt);
@@ -716,12 +774,12 @@ function updateBalls(dt) {
       const dx = b.x - R.x, dy = b.y - R.y, lx = dx * cs + dy * sn, ly = -dx * sn + dy * cs, ext = ROBOT_HALF + b.r;
       if (Math.abs(lx) >= ext + 1.6 || Math.abs(ly) >= ext) continue;
       const ok = canControl(R, b);
-      if (R.intake && !R.disabled && lx > 0 && Math.abs(ly) < 7.5 && R.held.length < MAX_HELD && R.intakeCd <= 0 && ok && b.z < 6) {
+      if (R.intake && R.intakeMode !== 'none' && !R.disabled && lx > 0 && Math.abs(ly) < 7.5 && R.held.length < MAX_HELD && R.intakeCd <= 0 && ok && b.z < 6) {
         removeFree(b); b.shot = null; b.owner = null; R.held.push(b); R.intakeCd = 0.14; layoutContainers();
         if (R.isPlayer) sfx('pick');
         continue outer;
       }
-      if (!ok && R.isPlayer && lx > 0 && Math.abs(ly) < 7.5 && R.intake && !b.warned) { b.warned = true; toast('G408: no puedes controlar NECTAR rival', 'bad'); }
+      if (!ok && R.isPlayer && R.intakeMode !== 'none' && lx > 0 && Math.abs(ly) < 7.5 && R.intake && !b.warned) { b.warned = true; toast('G408: no puedes controlar NECTAR rival', 'bad'); }
       if (Math.abs(lx) < ext) {
         const pxx = ext - Math.abs(lx), pyy = ext - Math.abs(ly);
         let nlx = lx, nly = ly;
@@ -987,7 +1045,10 @@ function onAction(code) {
   if (state.phase !== 'play') return;
   const P = state.player;
   if (code === 'Space') launch(P);
-  if (code === 'KeyI') P.intake = !P.intake;
+  if (code === 'KeyI') {
+    if (P.intakeMode === 'auto') P.intake = !P.intake;
+    else toast(P.intakeMode === 'manual' ? 'Intake manual: mantén Shift o J para recoger' : 'Sin intake de piso: mantén Shift o J frente a una FLOWER', 'info');
+  }
   if (code === 'KeyR' || code === 'KeyF') placeInFlower(P);
   if (code === 'KeyG') dropItem(P);
   if (code === 'Tab') cycleHeld(P);
@@ -996,15 +1057,18 @@ function onAction(code) {
 }
 function changeRpm(d) { state.rpm = clamp(state.rpm + d, 500, 8000); }
 function readInput() {
-  let fwd = 0, strafe = 0, turn = 0;
+  let fwd = 0, strafe = 0, turn = 0, padHold = false;
+  const P0 = state.player, tank = P0.drive === 'tank';
   if (keys.KeyW) fwd += 1; if (keys.KeyS) fwd -= 1;
-  if (keys.KeyD) strafe += 1; if (keys.KeyA) strafe -= 1;
+  if (tank) { if (keys.KeyD) turn += 1; if (keys.KeyA) turn -= 1; }
+  else { if (keys.KeyD) strafe += 1; if (keys.KeyA) strafe -= 1; }
   if (keys.KeyE || keys.ArrowRight) turn += 1; if (keys.KeyQ || keys.ArrowLeft) turn -= 1;
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const gp = pads && [...pads].find(p => p);
   if (gp) {
     const dz = v => Math.abs(v) < 0.12 ? 0 : v;
-    strafe += dz(gp.axes[0] || 0); fwd -= dz(gp.axes[1] || 0); turn += dz(gp.axes[2] || 0);
+    if (tank) turn += dz(gp.axes[0] || 0); else strafe += dz(gp.axes[0] || 0);
+    fwd -= dz(gp.axes[1] || 0); turn += dz(gp.axes[2] || 0);
     const pressed = gp.buttons.map(b => b.pressed || b.value > 0.5);
     const edge = i => pressed[i] && !padPrev[i];
     if (edge(9)) togglePause();
@@ -1015,7 +1079,8 @@ function readInput() {
       if (edge(2)) placeInFlower(P);
       if (edge(1)) dropItem(P);
       if (edge(3)) cycleHeld(P);
-      if (edge(4)) P.intake = !P.intake;
+      if (edge(4) && P.intakeMode === 'auto') P.intake = !P.intake;
+      if (P.intakeMode !== 'auto') padHold = !!(pressed[4] || pressed[5]);
       if (edge(12)) changeRpm(100);
       if (edge(13)) changeRpm(-100);
       if (edge(14)) zoomBy(1.15);
@@ -1024,6 +1089,8 @@ function readInput() {
     padPrev = pressed;
   }
   fwd = clamp(fwd, -1, 1); strafe = clamp(strafe, -1, 1);
+  if (P0.intakeMode !== 'auto') P0.intake = !!(keys.ShiftLeft || keys.ShiftRight || keys.KeyJ || padHold);
+  if (tank) { const [hx, hy] = robotForward(P0); return { vx: hx * fwd, vy: hy * fwd, turn: clamp(turn, -1, 1) }; }
   const [cfx, cfy] = camForward(), rx = -cfy, ry = cfx;
   return { vx: cfx * fwd + rx * strafe, vy: cfy * fwd + ry * strafe, turn: clamp(turn, -1, 1) };
 }
@@ -1135,7 +1202,10 @@ function updateHud() {
     if (i === 0 && b) { d.style.outline = '2px solid #fff'; d.style.outlineOffset = '2px'; }
     hb.appendChild(d);
   }
-  $('intakeLab').textContent = R.intake ? 'ON' : 'OFF'; $('intakeLab').style.color = R.intake ? '#4ade80' : '#f87171';
+  const il = $('intakeLab');
+  if (R.intakeMode === 'auto') { il.textContent = R.intake ? 'Auto · ON' : 'Auto · OFF'; il.style.color = R.intake ? '#4ade80' : '#f87171'; }
+  else { il.textContent = (R.intakeMode === 'manual' ? 'Manual · ' : 'Solo FLOWER · ') + (R.intake ? 'recogiendo' : 'Shift/J'); il.style.color = R.intake ? '#4ade80' : '#ffab5c'; }
+  $('driveLab').textContent = R.drive === 'tank' ? 'Tank' : 'Mecanum';
   $('spdLab').textContent = ms(Math.hypot(R.vx, R.vy)).toFixed(2) + ' m/s';
   const v = launchSpeedIn(state.rpm, S.flyD);
   $('rpmLab').textContent = state.rpm; $('velLab').textContent = ms(v).toFixed(2) + ' m/s';
@@ -1197,6 +1267,9 @@ function newMatch() {
   state.phase = 'countdown'; state.countdown = 3; state.t = S.practice ? 0 : MATCH_TIME;
   paused = false; $('pauseOv').classList.add('hidden'); $('resultOv').classList.add('hidden');
   $('toasts').innerHTML = ''; cam.init = false; lastBeep = 4;
+  const P = state.player;
+  $('hudBottom').textContent = (P.drive === 'tank' ? 'W/S avanzar · A/D girar' : 'WASD mover · Q/E girar') + ' · Espacio lanzar · ' +
+    (P.intakeMode === 'auto' ? 'I intake' : 'Shift/J recoger') + ' · R colocar · G soltar · Tab carga · ↑↓ RPM · 1‑4/C cámara · rueda zoom · arrastrar vista · T trayectoria · P pausa';
 }
 function togglePause() {
   if (!state || state.phase === 'done' || $('game').classList.contains('hidden')) return;
