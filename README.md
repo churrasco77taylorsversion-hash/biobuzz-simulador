@@ -12,12 +12,13 @@ O bien, descarga el repositorio y abre `index.html` con doble clic (Chrome, Edge
 ## Qué incluye
 
 - **Parámetros de lanzamiento:** altura, ángulo, offset de mira, diámetro y RPM del flywheel, coeficiente de arrastre y desviaciones estándar de velocidad, ángulo y mira. Una gráfica lateral muestra a qué distancia conviene tirar.
-- **Parámetros del robot:** velocidad máxima, aceleración, velocidad de giro y tiempo entre lanzamientos.
+- **Parámetros del robot:** velocidad máxima (m/s), aceleración (m/s²), velocidad de giro y tiempo entre lanzamientos.
+- **Bots opcionales:** compañero rojo, 2 rivales azules o match completo 2 vs 2, con nivel fácil, normal o difícil. Los bots recogen, lanzan a su HIVE, colocan NECTAR en las FLOWERS después de 1:00 y vuelven a hacer PARK al final.
 - **Campo 3D** con las medidas del manual: HIVE con TIP biestable, 4 FLOWERS, GARDENS, LOADING ZONES y elementos (40 POLLEN, NECTAR rojo y azul).
 - **Física del tiro** con gravedad y arrastre cuadrático; entrada limpia, rebote en el borde o fallo según el pentágono de la abertura de la CELL.
 - **Reglas:** TIP vacía la CELL y libera un NECTAR en tu LOADING ZONE; a 1:00 entra todo el NECTAR restante; NECTAR en FLOWER antes de 1:00 = MAJOR FOUL (G410); máximo 4 elementos (G407); no se puede controlar NECTAR rival (G408).
 - **Puntaje** según la tabla 10‑2 (TIP 20, CELL 2, bonus NECTAR inferior 5, FLOWER propia 2, GARDEN 1, PARK 5) y RP de POLLINATOR.
-- Tres cámaras (piloto, seguimiento, cenital), minimapa, trayectoria prevista y sonidos de match.
+- Cuatro cámaras (piloto, seguimiento, cenital y público) con zoom y giro de la vista, minimapa, trayectoria prevista y sonidos de match.
 
 ## Controles
 
@@ -31,18 +32,20 @@ O bien, descarga el repositorio y abre `index.html` con doble clic (Chrome, Edge
 | G | Soltar elemento al piso |
 | Tab | Rotar orden de la carga |
 | ↑ / ↓ | RPM ±100 en vivo |
-| C | Cambiar cámara |
+| 1 – 4 / C | Elegir o recorrer cámaras |
+| Rueda del mouse / + − | Zoom |
+| Arrastrar con el mouse | Girar la vista (doble clic o 0 para restablecer) |
 | T | Mostrar/ocultar trayectoria |
 | P / Esc | Pausa |
 
-Gamepad: stick izq. mover, stick der. girar, RT/A lanzar, X colocar, B soltar, Y rotar, LB intake, cruceta ↑↓ RPM, Start pausa.
+Gamepad: stick izq. mover, stick der. girar, RT/A lanzar, X colocar, B soltar, Y rotar, LB intake, cruceta ↑↓ RPM, cruceta ←→ zoom, Back cámara, Start pausa.
 
 ## Supuestos
 
 - Velocidad de salida = ½ · π · D · RPM / 60 (un flywheel).
 - Masa del POLLEN 25 g; masa del NECTAR 45 g (no figura en el manual).
 - La masa necesaria para un TIP no está en el manual: es ajustable (150 g por defecto).
-- Un solo robot rojo, sin compañero ni rivales, sin período AUTO.
+- Los bots usan un lanzador fijo (65°, 2350 RPM, flywheel de 90 mm). No se simula el período AUTO.
 
 ## Archivos
 

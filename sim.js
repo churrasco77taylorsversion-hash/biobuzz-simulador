@@ -1,9 +1,10 @@
 /* BIOBUZZ – Simulador de match (TELEOP 2:00)
- * Coordenadas del campo en pulgadas:
+ * Coordenadas del campo en pulgadas (como el manual):
  *   x: 0 (pared ROJA, izquierda) → 144 (pared AZUL)
  *   y: 0 (pared trasera)         → 144 (lado del público)
  *   z: altura sobre las TILES
- * Heading del robot: ángulo desde +x hacia +y (en la vista cenital, + = sentido horario).
+ * Heading de un robot: ángulo desde +x hacia +y (en la vista cenital, + = sentido horario).
+ * Las velocidades del robot se configuran en m/s y m/s² y se convierten internamente a in/s.
  */
 (() => {
 'use strict';
@@ -20,24 +21,33 @@ const PIECES = {
 const COLORS = { yellow: 0xf2c200, red: 0xd6002a, blue: 0x1f5fd6 };
 const CSS_COL = { yellow: '#f2c200', red: '#e0103a', blue: '#2a6ae8' };
 const ROBOT_HALF = 9;                  // robot de 18 x 18 in
+const ROBOT_R = 10.5;                  // radio de colisión aproximado
 const MAX_HELD = 4;                    // G407
 const MATCH_TIME = 120;
 const HIVE_TILT = 25 * Math.PI / 180;  // inclinación estable de cada HIVE
 const PIVOT_Y = 72, PIVOT_Z = 43.95;
 const LEG_X = [72 - 24.73, 72 + 24.73]; // patas del frame (ancho 49.46 in)
 const LEG_Y0 = 72 - 19.47, LEG_Y1 = 72 + 19.47;
-// Abertura de la CELL (pentágono 20 x 14 in) en coordenadas (u = ancho, v = altura desde la base)
-const PENT = [[-10, 0], [10, 0], [10, 8], [0, 14], [-10, 8]];
+const PENT = [[-10, 0], [10, 0], [10, 8], [0, 14], [-10, 8]]; // abertura de la CELL (u, v)
 const ZONES = {
   loadRed:  { x0: 0, x1: 11, y0: 25, y1: 48 },
   loadBlue: { x0: 133, x1: 144, y0: 96, y1: 119 },
   gardenRed:  { x0: 0, x1: 23, y0: 142, y1: 144 },
   gardenBlue: { x0: 121, x1: 144, y0: 0, y1: 2 },
 };
-const FLOWERS_DEF = [
-  { x: 48, y: 4 }, { x: 140, y: 48 }, { x: 96, y: 140 }, { x: 4, y: 96 },
-];
+const LOAD = { red: ZONES.loadRed, blue: ZONES.loadBlue };
+const GARDEN = { red: ZONES.gardenRed, blue: ZONES.gardenBlue };
+const FLOWERS_DEF = [{ x: 48, y: 4 }, { x: 140, y: 48 }, { x: 96, y: 140 }, { x: 4, y: 96 }];
 const FLOWER_R = 4, FLOWER_MID_Z = 12, FLOWER_TOP_Z = 21.5, FLOWER_CAP = 6;
+const ALLIANCE_ES = { red: 'roja', blue: 'azul' };
+
+// Bots: lanzador fijo y fiable; el nivel cambia velocidad y precisión
+const BOT_LAUNCH = { launchHeight: 12, launchAngle: 65, flyD: 90, rpm: 2350, aimOffset: 0 };
+const BOT_LEVELS = {
+  easy:   { speed: 0.9, accel: 2.5, turn: 150, aimSD: 3.0, velSD: 4, angSD: 2.0, fire: 0.9, think: 0.9, label: 'Fácil' },
+  normal: { speed: 1.3, accel: 3.5, turn: 210, aimSD: 1.5, velSD: 2, angSD: 1.0, fire: 0.6, think: 0.55, label: 'Normal' },
+  hard:   { speed: 1.7, accel: 4.5, turn: 270, aimSD: 0.6, velSD: 1, angSD: 0.5, fire: 0.4, think: 0.35, label: 'Difícil' },
+};
 
 // ============================================================ AJUSTES
 const SPEC = {
@@ -53,8 +63,8 @@ const SPEC = {
     { k: 'aimSD', l: 'SD offset de mira (°)', min: 0, max: 5, step: 0.1, d: 0.5 },
   ],
   robot: [
-    { k: 'maxSpeed', l: 'Velocidad máxima (in/s)', min: 10, max: 120, step: 1, d: 60 },
-    { k: 'accel', l: 'Aceleración (in/s²)', min: 20, max: 400, step: 5, d: 160 },
+    { k: 'maxSpeedMs', l: 'Velocidad máxima (m/s)', min: 0.3, max: 3.5, step: 0.05, d: 1.5 },
+    { k: 'accelMs', l: 'Aceleración (m/s²)', min: 0.5, max: 12, step: 0.1, d: 4 },
     { k: 'turnRate', l: 'Velocidad de giro máx. (°/s)', min: 45, max: 540, step: 5, d: 220 },
     { k: 'fireDelay', l: 'Tiempo entre lanzamientos (s)', min: 0.1, max: 2, step: 0.05, d: 0.4 },
   ],
@@ -69,23 +79,33 @@ let S = loadSettings();
 function loadSettings() {
   const s = {};
   ALLSPEC.forEach(p => s[p.k] = p.d);
-  s.preview = true; s.practice = false;
-  try { Object.assign(s, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); } catch (e) {}
+  s.preview = true; s.practice = false; s.bots = 'none'; s.botLevel = 'normal';
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    // ajustes antiguos en in/s → m/s
+    if (saved.maxSpeed != null && saved.maxSpeedMs == null) saved.maxSpeedMs = +(saved.maxSpeed / IN_PER_M).toFixed(2);
+    if (saved.accel != null && saved.accelMs == null) saved.accelMs = +(saved.accel / IN_PER_M).toFixed(1);
+    delete saved.maxSpeed; delete saved.accel;
+    Object.assign(s, saved);
+  } catch (e) {}
+  ALLSPEC.forEach(p => { s[p.k] = clamp(+s[p.k], p.min, p.max); if (isNaN(s[p.k])) s[p.k] = p.d; });
   return s;
 }
 function saveSettings() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} }
 
 // Velocidad de salida: un flywheel → la pieza sale a la mitad de la velocidad superficial
 function launchSpeedIn(rpm, flyD) { return 0.5 * Math.PI * (flyD / 1000) * rpm / 60 * IN_PER_M; }
-function ftps(vIn) { return vIn / 12; }
+const ms = vIn => vIn / IN_PER_M;
+const ftps = vIn => vIn / 12;
 
 // ============================================================ UTILIDADES
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 const $ = id => document.getElementById(id);
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 const wrapAng = a => Math.atan2(Math.sin(a), Math.cos(a));
 const fmtTime = t => { t = Math.max(0, Math.ceil(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 function rotX(phi, x, y, z) { const c = Math.cos(phi), s = Math.sin(phi); return [x, y * c - z * s, y * s + z * c]; }
 function dragK(type) { // 1/in
   const p = PIECES[type], rM = p.r / IN_PER_M, A = Math.PI * rM * rM;
@@ -96,8 +116,7 @@ function pentSignedDist(u, v) { // >0 dentro (distancia al borde), <0 fuera
   for (let i = 0; i < PENT.length; i++) {
     const a = PENT[i], b = PENT[(i + 1) % PENT.length];
     const ex = b[0] - a[0], ey = b[1] - a[1], L = Math.hypot(ex, ey);
-    const d = ((u - a[0]) * (-ey) + (v - a[1]) * ex) / L;
-    m = Math.min(m, d);
+    m = Math.min(m, ((u - a[0]) * (-ey) + (v - a[1]) * ex) / L);
   }
   return m;
 }
@@ -122,14 +141,16 @@ function initSetup() {
   buildForm('formRobot', SPEC.robot);
   buildForm('formGame', SPEC.game);
   $('optPreview').checked = S.preview; $('optPractice').checked = S.practice;
+  $('optBots').value = S.bots; $('optLevel').value = S.botLevel;
   $('optPreview').onchange = e => { S.preview = e.target.checked; saveSettings(); };
   $('optPractice').onchange = e => { S.practice = e.target.checked; saveSettings(); };
-  $('btnDefaults').onclick = () => { localStorage.removeItem(STORE_KEY); S = loadSettings(); initSetup(); };
+  $('optBots').onchange = e => { S.bots = e.target.value; saveSettings(); };
+  $('optLevel').onchange = e => { S.botLevel = e.target.value; saveSettings(); };
+  $('btnDefaults').onclick = () => { try { localStorage.removeItem(STORE_KEY); } catch (e) {} S = loadSettings(); initSetup(); };
   $('btnStart').onclick = startGame;
   refreshSetup();
 }
 
-// Trayectoria 2D (distancia horizontal, altura) para la gráfica de ajustes
 function flight2D(type) {
   const k = dragK(type), v0 = launchSpeedIn(S.rpm, S.flyD), a = S.launchAngle * Math.PI / 180;
   let x = 0, z = S.launchHeight, vx = v0 * Math.cos(a), vz = v0 * Math.sin(a);
@@ -146,7 +167,7 @@ function cellCenterHeight() { return PIVOT_Z + rotX(HIVE_TILT, 0, 18, 4)[2]; }
 
 function refreshSetup() {
   const v = launchSpeedIn(S.rpm, S.flyD);
-  $('velStat').innerHTML = `Velocidad de lanzamiento: ${ftps(v).toFixed(1)} ft/s<small>${(v / IN_PER_M).toFixed(2)} m/s · v = ½·π·D·RPM/60</small>`;
+  $('velStat').innerHTML = `Velocidad de lanzamiento: ${ms(v).toFixed(2)} m/s<small>${ftps(v).toFixed(1)} ft/s · v = ½·π·D·RPM/60 · robot: ${S.maxSpeedMs.toFixed(2)} m/s máx.</small>`;
   const c = $('chart'), g = c.getContext('2d'), W = c.width, H = c.height;
   const pad = { l: 46, r: 16, t: 14, b: 36 }, maxX = 180, maxZ = 110;
   const X = x => pad.l + x / maxX * (W - pad.l - pad.r), Z = z => H - pad.b - z / maxZ * (H - pad.t - pad.b);
@@ -174,14 +195,13 @@ function refreshSetup() {
     if (apex < hc) notes.push(`<b>${name}</b>: no alcanza la altura de la CELL (máx. ${apex.toFixed(0)} in) – sube RPM o ángulo.`);
     else notes.push(`<b>${name}</b>: cruza la altura de la CELL bajando a ≈ <b>${cross ? cross.toFixed(0) : '–'} in</b> (subiendo a ≈ ${crossUp ? crossUp.toFixed(0) : '–'} in). Altura máx. ${apex.toFixed(0)} in.`);
   });
-  $('chartNote').innerHTML = `Centro de la abertura de la CELL hacia arriba: ≈ ${hc.toFixed(1)} in de altura. La abertura mira hacia afuera y hacia arriba (inclinada ${Math.round(90 - HIVE_TILT * 180 / Math.PI)}° respecto al piso), por eso conviene entrar bajando.<br>` + notes.join('<br>');
+  $('chartNote').innerHTML = `Centro de la abertura de la CELL hacia arriba: ≈ ${hc.toFixed(1)} in de altura. La abertura mira hacia afuera y hacia arriba (inclinada ${Math.round(90 - HIVE_TILT * 180 / Math.PI)}° respecto al piso). Desde la pared del público hay como máximo ≈ 50 in hasta tu CELL.<br>` + notes.join('<br>');
 }
 
 // ============================================================ THREE.JS – ESCENA
 let renderer, scene, camera, root, sunLight;
-let meshes = {};
-const geoCache = {};
-const matCache = {};
+const meshes = {};
+const geoCache = {}, matCache = {};
 function mat(color, opts = {}) {
   const key = color + JSON.stringify(opts);
   if (!matCache[key]) matCache[key] = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.6, metalness: 0.05 }, opts));
@@ -191,15 +211,9 @@ function boxMesh(w, d, h, color, x, y, z, opts) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), mat(color, opts));
   m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
 }
-function vCyl(r, h, color, x, y, z, seg = 20, opts) { // cilindro vertical (eje z del campo)
-  const g = new THREE.CylinderGeometry(r, r, h, seg); g.rotateX(Math.PI / 2);
-  const m = new THREE.Mesh(g, mat(color, opts)); m.position.set(x, y, z); m.castShadow = true; return m;
-}
-function rod(a, b, r, color) { // cilindro entre dos puntos (coords campo)
+function rod(a, b, r, color) {
   const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
-  const len = va.distanceTo(vb);
-  const g = new THREE.CylinderGeometry(r, r, len, 10);
-  const m = new THREE.Mesh(g, mat(color, { metalness: 0.6, roughness: 0.35 }));
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, va.distanceTo(vb), 10), mat(color, { metalness: 0.6, roughness: 0.35 }));
   m.position.copy(va).add(vb).multiplyScalar(0.5);
   m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize());
   m.castShadow = true; return m;
@@ -207,7 +221,7 @@ function rod(a, b, r, color) { // cilindro entre dos puntos (coords campo)
 function sphereGeo(r) { if (!geoCache[r]) geoCache[r] = new THREE.SphereGeometry(r, 20, 14); return geoCache[r]; }
 function ballMesh(ball) {
   const m = new THREE.Mesh(sphereGeo(ball.r), mat(COLORS[ball.color], { roughness: 0.45 }));
-  m.castShadow = true; return m;
+  m.castShadow = true; m.userData.isBall = true; return m;
 }
 function f2t(x, y, z) { return new THREE.Vector3(x - 72, z, y - 72); }
 
@@ -219,8 +233,8 @@ function initThree() {
   $('game').prepend(renderer.domElement);
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x1b1e24);
-  scene.fog = new THREE.Fog(0x1b1e24, 500, 1100);
-  camera = new THREE.PerspectiveCamera(55, 1, 1, 3000);
+  scene.fog = new THREE.Fog(0x1b1e24, 600, 1400);
+  camera = new THREE.PerspectiveCamera(55, 1, 1, 4000);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x404650, 0.9));
   sunLight = new THREE.DirectionalLight(0xffffff, 1.6);
   sunLight.position.set(-60, 260, 120); sunLight.castShadow = true;
@@ -232,6 +246,7 @@ function initThree() {
   root.matrix.set(1, 0, 0, -72, 0, 0, 1, 0, 0, 1, 0, -72, 0, 0, 0, 1);
   scene.add(root);
   buildField();
+  initCameraControls();
   window.addEventListener('resize', onResize); onResize();
 }
 function onResize() {
@@ -242,7 +257,7 @@ function onResize() {
 
 function floorTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 1152; const g = c.getContext('2d');
-  const s = c.width / FIELD; g.translate(0, c.height); g.scale(s, -s); // dibujar en coordenadas del campo (flipY)
+  const s = c.width / FIELD; g.translate(0, c.height); g.scale(s, -s);
   g.fillStyle = '#6d7077'; g.fillRect(0, 0, 144, 144);
   for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) { g.fillStyle = (i + j) % 2 ? '#686b72' : '#71747b'; g.fillRect(i * 24, j * 24, 24, 24); }
   g.strokeStyle = '#55585e'; g.lineWidth = 0.25;
@@ -255,51 +270,37 @@ function floorTexture() {
 }
 
 function buildField() {
-  // Piso exterior y áreas de alianza
-  const outer = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), mat(0x2b2e34, { roughness: 0.95 }));
+  const outer = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), mat(0x2b2e34, { roughness: 0.95 }));
   outer.position.set(72, 72, -0.2); outer.receiveShadow = true; root.add(outer);
   const ar = new THREE.Mesh(new THREE.PlaneGeometry(54, 97), mat(0xb3192f, { roughness: 0.9, transparent: true, opacity: 0.55 }));
   ar.position.set(-27, 72, -0.1); root.add(ar);
-  const ab = ar.clone(); ab.material = mat(0x1f4fb3, { roughness: 0.9, transparent: true, opacity: 0.55 }); ab.position.set(171, 72, -0.1); root.add(ab);
-  // TILES
+  const ab = new THREE.Mesh(new THREE.PlaneGeometry(54, 97), mat(0x1f4fb3, { roughness: 0.9, transparent: true, opacity: 0.55 }));
+  ab.position.set(171, 72, -0.1); root.add(ab);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(144, 144), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.95 }));
   floor.position.set(72, 72, 0); floor.receiveShadow = true; root.add(floor);
-  // Perímetro (12 in de alto, policarbonato + perfil)
   const wallMat = { transparent: true, opacity: 0.28, roughness: 0.2 };
   [[72, -0.5, 145, 1], [72, 144.5, 145, 1], [-0.5, 72, 1, 145], [144.5, 72, 1, 145]].forEach(([x, y, w, d]) => {
     root.add(boxMesh(w, d, 12, 0xb9c6d6, x, y, 6, wallMat));
-    root.add(boxMesh(w + (w > 1 ? 1 : 1.2), d + (d > 1 ? 1 : 1.2), 1.2, 0x9aa1aa, x, y, 12.2, { metalness: 0.7, roughness: 0.3 }));
+    root.add(boxMesh(w + 1, d + 1, 1.2, 0x9aa1aa, x, y, 12.2, { metalness: 0.7, roughness: 0.3 }));
   });
-  // Mesa del público / etiqueta
-  // FLOWERS
-  state.flowers.forEach(f => { f.group = buildFlower(f); root.add(f.group); });
-  // Frame del HIVE
   const frameCol = 0x8d949e;
   LEG_X.forEach(x => {
     root.add(rod([x, LEG_Y0, 0], [x, PIVOT_Y, PIVOT_Z], 0.9, frameCol));
     root.add(rod([x, LEG_Y1, 0], [x, PIVOT_Y, PIVOT_Z], 0.9, frameCol));
     root.add(rod([x, LEG_Y0, 0.6], [x, LEG_Y1, 0.6], 0.8, frameCol));
     const shp = new THREE.Shape([new THREE.Vector2(LEG_Y0 + 4, 2), new THREE.Vector2(LEG_Y1 - 4, 2), new THREE.Vector2(PIVOT_Y, PIVOT_Z - 8)]);
-    const pg = new THREE.ShapeGeometry(shp); // en plano (y,z): rotar
-    const pm = new THREE.Mesh(pg, mat(0xf2c200, { transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
-    // el ShapeGeometry está en XY; lo reorientamos: X→y, Y→z
-    pm.geometry.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, x, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1));
-    root.add(pm);
+    const pg = new THREE.ShapeGeometry(shp);
+    pg.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, x, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)); // X→y, Y→z
+    root.add(new THREE.Mesh(pg, mat(0xf2c200, { transparent: true, opacity: 0.35, side: THREE.DoubleSide })));
   });
   root.add(rod([LEG_X[0] - 1, PIVOT_Y, PIVOT_Z], [LEG_X[1] + 1, PIVOT_Y, PIVOT_Z], 1.1, frameCol));
-  // HIVES
-  Object.values(state.hives).forEach(h => { h.group = buildHive(h); root.add(h.group); });
-  // NECTAR de reserva en las áreas de alianza
   meshes.reserve = { red: [], blue: [] };
   ['red', 'blue'].forEach(col => {
     for (let i = 0; i < 5; i++) {
       const m = new THREE.Mesh(sphereGeo(1.8), mat(COLORS[col], { roughness: 0.45 }));
-      const x = col === 'red' ? -14 : 158; m.position.set(x, 64 + i * 4, 1.8); root.add(m); meshes.reserve[col].push(m);
+      m.position.set(col === 'red' ? -14 : 158, 64 + i * 4, 1.8); root.add(m); meshes.reserve[col].push(m);
     }
   });
-  // Robot
-  meshes.robot = buildRobot(); root.add(meshes.robot);
-  // Trayectoria prevista
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 600), 3));
   meshes.traj = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0x22dd66 }));
   meshes.traj.frustumCulled = false; root.add(meshes.traj);
@@ -317,12 +318,14 @@ function buildFlower(f) {
     const a = Math.PI / 4 + i * Math.PI / 2, x = Math.cos(a) * 2.4, y = Math.sin(a) * 2.4;
     g.add(rod([x, y, FLOWER_MID_Z], [x, y, FLOWER_TOP_Z], 0.25, 0xdfe3e8));
   }
-  // extrusión hacia la pared + respaldo
-  const wx = Math.sign(f.x - 72) * (Math.abs(f.x - 72) > 60 ? 1 : 0), wy = Math.sign(f.y - 72) * (Math.abs(f.y - 72) > 60 ? 1 : 0);
+  const [wx, wy] = flowerWallDir(f);
   g.add(rod([wx * 3.2, wy * 3.2, 0.5], [wx * 3.2, wy * 3.2, FLOWER_TOP_Z + 1.2], 0.5, 0x9aa1aa));
   const pet = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 0.3, 20, 1, false, 0, Math.PI), mat(0xff8fb1, { side: THREE.DoubleSide }));
   pet.position.set(0, 0, FLOWER_TOP_Z + 0.6); pet.rotation.set(Math.PI / 2, Math.atan2(wy, wx), 0); g.add(pet);
   return g;
+}
+function flowerWallDir(f) { // dirección desde la FLOWER hacia su pared
+  if (f.y < 10) return [0, -1]; if (f.y > 134) return [0, 1]; if (f.x < 10) return [-1, 0]; return [1, 0];
 }
 
 function buildHive(h) {
@@ -334,8 +337,7 @@ function buildHive(h) {
   ['A', 'B'].forEach(c => {
     const s = c === 'A' ? 1 : -1;
     const toCell = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -s, 18 * s, 0, 1, 0, -3, 0, 0, 0, 1);
-    const outer = PENT.map(([u, v]) => new THREE.Vector2(u * 1.12, v * 1.12 - 0.9));
-    const shape = new THREE.Shape(outer);
+    const shape = new THREE.Shape(PENT.map(([u, v]) => new THREE.Vector2(u * 1.12, v * 1.12 - 0.9)));
     shape.holes.push(new THREE.Path(PENT.slice().reverse().map(([u, v]) => new THREE.Vector2(u, v))));
     const eg = new THREE.ExtrudeGeometry(shape, { depth: 12, bevelEnabled: false }); eg.applyMatrix4(toCell);
     const body = new THREE.Mesh(eg, mat(col, { transparent: true, opacity: 0.55, side: THREE.DoubleSide, roughness: 0.35 }));
@@ -350,51 +352,70 @@ function buildHive(h) {
   return g;
 }
 
-function buildRobot() {
+function buildRobot(R) {
   const g = new THREE.Group();
-  g.add(boxMesh(18, 18, 4, 0x2e3138, 0, 0, 3.5));                    // chasis
-  g.add(boxMesh(18.6, 18.6, 2.6, COLORS.red, 0, 0, 2.6));            // bumpers
-  [[-6, 9.3], [6, 9.3], [-6, -9.3], [6, -9.3]].forEach(([x, y]) => { // ruedas mecanum
+  g.add(boxMesh(18, 18, 4, 0x2e3138, 0, 0, 3.5));
+  g.add(boxMesh(18.6, 18.6, 2.6, COLORS[R.color], 0, 0, 2.6));
+  [[-6, 9.3], [6, 9.3], [-6, -9.3], [6, -9.3]].forEach(([x, y]) => {
     const w = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 1.6, 18), mat(0x111111, { roughness: 0.9 }));
     w.position.set(x, y, 2); w.castShadow = true; g.add(w);
   });
-  g.add(boxMesh(15, 15, 6, 0x3a3e46, -1, 0, 8.5));                   // cuerpo
+  g.add(boxMesh(15, 15, 6, R.isPlayer ? 0x3a3e46 : 0x4b4f57, -1, 0, 8.5));
   const roller = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 15, 14), mat(0x22c55e, { roughness: 0.5 }));
   roller.position.set(9.6, 0, 3); g.add(roller); g.userData.roller = roller;
-  const tower = boxMesh(6, 12, 9, 0x4a4f58, -4, 0, 15); g.add(tower); // lanzador
+  g.add(boxMesh(6, 12, 9, 0x4a4f58, -4, 0, 15));
   const fly = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 3, 20), mat(0xbfc5cc, { metalness: 0.7, roughness: 0.3 }));
   fly.position.set(-1, 0, 19.5); g.add(fly); g.userData.fly = fly;
-  // flecha de frente
   const sh = new THREE.Shape([new THREE.Vector2(8, 0), new THREE.Vector2(1, 4.5), new THREE.Vector2(1, -4.5)]);
-  const ar = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const ar = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshBasicMaterial({ color: R.isPlayer ? 0xffffff : 0x9aa1aa }));
   ar.position.z = 11.6; g.add(ar);
-  g.add(boxMesh(6, 18.2, 3, 0xffffff, 0, 0, 7.5)); // franja número de equipo
+  g.add(boxMesh(6, 18.2, 3, R.isPlayer ? 0xffffff : COLORS[R.color], 0, 0, 7.5));
+  if (R.isPlayer) { // marcador sobre tu robot
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(2.2, 4, 16), new THREE.MeshBasicMaterial({ color: 0xffe14d }));
+    cone.rotation.x = -Math.PI / 2; cone.position.z = 30; g.add(cone); g.userData.marker = cone;
+  }
   return g;
 }
 
 // ============================================================ ESTADO DEL JUEGO
-let state = freshState();
+let state = null;
+function makeRobot(color, x, y, h, opts) {
+  const R = { color, x, y, h, vx: 0, vy: 0, w: 0, held: [], intake: true, fireCd: 0, intakeCd: 0, flowerCd: 0, disabled: false,
+    isPlayer: !!opts.player, isBot: !opts.player, name: opts.name };
+  if (R.isPlayer) {
+    R.maxSpeed = S.maxSpeedMs * IN_PER_M; R.accel = S.accelMs * IN_PER_M; R.turnRate = S.turnRate; R.fireDelay = S.fireDelay;
+  } else {
+    const L = BOT_LEVELS[S.botLevel] || BOT_LEVELS.normal; R.level = L;
+    R.maxSpeed = L.speed * IN_PER_M; R.accel = L.accel * IN_PER_M; R.turnRate = L.turn; R.fireDelay = L.fire;
+    R.ai = { mode: 'idle', think: rand(0.1, 0.4), goal: null, stuckT: 0, escape: null };
+  }
+  return R;
+}
 function freshState() {
-  const hives = {
-    red: { color: 'red', x: 60, phi: HIVE_TILT, up: 'A', tipping: null, tips: 0, cells: { A: { items: [] }, B: { items: [] } } },
-    blue: { color: 'blue', x: 84, phi: -HIVE_TILT, up: 'B', tipping: null, tips: 0, cells: { A: { items: [] }, B: { items: [] } } },
-  };
+  const robots = [makeRobot('red', 9.6, 64, 0, { player: true, name: 'Tú' })];
+  if (S.bots === 'partner' || S.bots === 'full') robots.push(makeRobot('red', 9.6, 112, 0, { name: 'Compañero' }));
+  if (S.bots === 'rivals' || S.bots === 'full') {
+    robots.push(makeRobot('blue', 134.4, 80, Math.PI, { name: 'Rival 1' }));
+    robots.push(makeRobot('blue', 134.4, 34, Math.PI, { name: 'Rival 2' }));
+  }
   return {
     phase: 'idle', t: 0, countdown: 3, settle: 0,
-    balls: [], hives,
+    balls: [], robots, player: robots[0],
+    hives: {
+      red: { color: 'red', x: 60, phi: HIVE_TILT, up: 'A', tipping: null, tips: 0, cells: { A: { items: [] }, B: { items: [] } } },
+      blue: { color: 'blue', x: 84, phi: -HIVE_TILT, up: 'B', tipping: null, tips: 0, cells: { A: { items: [] }, B: { items: [] } } },
+    },
     flowers: FLOWERS_DEF.map(f => ({ x: f.x, y: f.y, lower: [], stack: [] })),
     reserve: { red: 5, blue: 5 }, pendingNectar: [],
-    robot: { x: 9.6, y: 64, h: 0, vx: 0, vy: 0, w: 0, held: [], intake: true, fireCd: 0, intakeCd: 0, flowerCd: 0, disabled: false },
-    fouls: { red: 0 }, foulLog: [],
+    fouls: { red: 0, blue: 0 }, foulLog: { red: [], blue: [] },
     stats: { shots: 0, clear: 0, rim: 0, placed: 0 },
-    unlocked: false, warned20: false, camMode: 0, preview: true, rpm: 3000,
-    events: [],
+    unlocked: false, preview: true, rpm: 3000,
   };
 }
 
-function newBall(type, color, x, y, z) {
+function newBall(type, color) {
   const p = PIECES[type];
-  const b = { type, color, r: p.r, m: p.m, x, y, z, vx: 0, vy: 0, vz: 0, where: 'free', shot: null };
+  const b = { type, color, r: p.r, m: p.m, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, where: 'new', shot: null, owner: null };
   b.mesh = ballMesh(b); root.add(b.mesh);
   return b;
 }
@@ -405,48 +426,48 @@ function setFree(b, x, y, z, vx = 0, vy = 0, vz = 0) {
 function removeFree(b) { const i = state.balls.indexOf(b); if (i >= 0) state.balls.splice(i, 1); }
 
 function setupMatch() {
-  // limpiar mallas de la partida anterior
-  const old = [];
-  root.traverse(o => { if (o.userData && o.userData.isBall) old.push(o); });
-  old.forEach(o => o.parent.remove(o));
-  Object.values(state.hives).forEach(h => root.remove(h.group));
-  state.flowers.forEach(f => root.remove(f.group));
-  const camMode = state.camMode;
-  state = freshState(); state.camMode = camMode;
+  if (state) {
+    const old = [];
+    root.traverse(o => { if (o.userData && o.userData.isBall) old.push(o); });
+    old.forEach(o => o.parent.remove(o));
+    Object.values(state.hives).forEach(h => root.remove(h.group));
+    state.flowers.forEach(f => root.remove(f.group));
+    state.robots.forEach(R => root.remove(R.mesh));
+  }
+  state = freshState();
   state.preview = S.preview; state.rpm = S.rpm;
   state.flowers.forEach(f => { f.group = buildFlower(f); root.add(f.group); });
   Object.values(state.hives).forEach(h => { h.group = buildHive(h); root.add(h.group); });
-  const mk = (t, c, x, y, z) => { const b = newBall(t, c, x, y, z); b.mesh.userData.isBall = true; return b; };
-  // 4 POLLEN en cada FLOWER (parte baja)
-  state.flowers.forEach(f => { for (let i = 0; i < 4; i++) f.lower.push(mk('pollen', 'yellow', 0, 0, 0)); });
-  // GARDENS: 4 POLLEN en línea desde la esquina más cercana a su área de alianza
+  state.robots.forEach(R => { R.mesh = buildRobot(R); root.add(R.mesh); });
+  const P = () => newBall('pollen', 'yellow');
+  state.flowers.forEach(f => { for (let i = 0; i < 4; i++) f.lower.push(P()); });
   for (let i = 0; i < 4; i++) {
-    setFree(mk('pollen', 'yellow', 0, 0, 0), 1.5 + i * 2.85, 142.6, 1.4);
-    setFree(mk('pollen', 'yellow', 0, 0, 0), 142.5 - i * 2.85, 1.4, 1.4);
+    setFree(P(), 1.5 + i * 2.85, 142.6, 1.4);
+    setFree(P(), 142.5 - i * 2.85, 1.4, 1.4);
   }
-  // 3 NECTAR en cada CELL hacia arriba
   for (let i = 0; i < 3; i++) {
-    state.hives.red.cells.A.items.push(mk('nectar', 'red', 0, 0, 0));
-    state.hives.blue.cells.B.items.push(mk('nectar', 'blue', 0, 0, 0));
+    state.hives.red.cells.A.items.push(newBall('nectar', 'red'));
+    state.hives.blue.cells.B.items.push(newBall('nectar', 'blue'));
   }
-  // Pre-carga del robot (4 POLLEN). Robots ausentes: sus 4 POLLEN van al centro de su LOADING ZONE contra la pared
-  for (let i = 0; i < 4; i++) state.robot.held.push(mk('pollen', 'yellow', 0, 0, 0));
-  // (1 compañero rojo ausente → 4 POLLEN; 2 robots azules ausentes → 8 POLLEN)
-  for (let i = 0; i < 4; i++) {
-    setFree(mk('pollen', 'yellow', 0, 0, 0), 1.5, 32.3 + i * 2.9, 1.4);
-    setFree(mk('pollen', 'yellow', 0, 0, 0), 142.5, 103.3 + i * 2.9, 1.4);
-    setFree(mk('pollen', 'yellow', 0, 0, 0), 139.6, 103.3 + i * 2.9, 1.4);
-  }
+  // Pre-carga: cada robot presente lleva 4 POLLEN; cada robot ausente deja 4 POLLEN en su LOADING ZONE
+  state.robots.forEach(R => { for (let i = 0; i < 4; i++) R.held.push(P()); });
+  ['red', 'blue'].forEach(col => {
+    const absent = 2 - state.robots.filter(R => R.color === col).length;
+    for (let a = 0; a < absent; a++) for (let i = 0; i < 4; i++) {
+      const x = col === 'red' ? 1.5 + a * 2.9 : 142.5 - a * 2.9, y = col === 'red' ? 32.3 + i * 2.9 : 103.3 + i * 2.9;
+      setFree(P(), x, y, 1.4);
+    }
+  });
   meshes.reserve.red.forEach(m => m.visible = true); meshes.reserve.blue.forEach(m => m.visible = true);
   layoutContainers();
+  if (state.robots.some(R => R.isBot)) ['red', 'blue'].forEach(c => ['A', 'B'].forEach(u => getSpots(c, u)));
 }
 
-// Coloca mallas de elementos que están dentro de la CELL, FLOWER o robot
 function layoutContainers() {
   Object.values(state.hives).forEach(h => ['A', 'B'].forEach(c => {
     const s = c === 'A' ? 1 : -1;
     h.cells[c].items.forEach((b, i) => {
-      h.group.add(b.mesh);
+      b.where = 'cell'; h.group.add(b.mesh);
       const col = i % 3, row = Math.floor(i / 3) % 2, lay = Math.floor(i / 6);
       b.mesh.position.set(-5.5 + col * 5.5, s * (8.5 + row * 4.5), -3 + b.r + lay * 3.4);
       b.mesh.visible = lay < 3;
@@ -454,14 +475,14 @@ function layoutContainers() {
   }));
   state.flowers.forEach(f => {
     let z = 0.6;
-    f.lower.forEach(b => { f.group.add(b.mesh); b.mesh.position.set(0, 0, z + b.r); z += b.r * 2; });
+    f.lower.forEach(b => { b.where = 'flower'; f.group.add(b.mesh); b.mesh.position.set(0, 0, z + b.r); z += b.r * 2; });
     z = FLOWER_MID_Z - 0.5;
-    f.stack.forEach(b => { f.group.add(b.mesh); b.mesh.position.set(0, 0, z + b.r); z += b.r * 2; });
+    f.stack.forEach(b => { b.where = 'flower'; f.group.add(b.mesh); b.mesh.position.set(0, 0, z + b.r); z += b.r * 2; });
   });
-  state.robot.held.forEach((b, i) => {
-    meshes.robot.add(b.mesh);
+  state.robots.forEach(R => R.held.forEach((b, i) => {
+    b.where = 'held'; R.mesh.add(b.mesh);
     b.mesh.position.set(4.5 - i * 4.1, 0, 11.6 + b.r);
-  });
+  }));
 }
 
 // ============================================================ HIVE – abertura y TIP
@@ -471,9 +492,8 @@ function worldToHive(h, x, y, z) { return rotX(-h.phi, x - h.x, y - PIVOT_Y, z -
 function openingCenter(h) { return hiveToWorld(h, 0, 18 * cellSign(h.up), 4); }
 function cellMass(cell) { return cell.items.reduce((a, b) => a + b.m, 0); }
 
-// Revisa si un segmento de vuelo cruza la abertura de alguna CELL hacia arriba
-function checkOpenings(px, py, pz, x, y, z, r) {
-  for (const h of Object.values(state.hives)) {
+function checkOpenings(px, py, pz, x, y, z, r, hives) {
+  for (const h of hives || Object.values(state.hives)) {
     if (h.tipping) continue;
     const s = cellSign(h.up);
     const a = worldToHive(h, px, py, pz), b = worldToHive(h, x, y, z);
@@ -482,79 +502,81 @@ function checkOpenings(px, py, pz, x, y, z, r) {
       const f = da / (da - db);
       const u = a[0] + (b[0] - a[0]) * f, v = a[2] + (b[2] - a[2]) * f + 3;
       const sd = pentSignedDist(u, v);
-      if (sd >= r) return { hive: h, res: 'clear', u, v };
-      if (sd > -r) return { hive: h, res: 'rim', u, v };
-      if (Math.abs(u) < 12.5 && v > -2.5 && v < 16.5) return { hive: h, res: 'body', u, v };
+      if (sd >= r) return { hive: h, res: 'clear' };
+      if (sd > -r) return { hive: h, res: 'rim' };
+      if (Math.abs(u) < 12.5 && v > -2.5 && v < 16.5) return { hive: h, res: 'body' };
     }
   }
   return null;
 }
 
 function enterCell(b, h) {
-  removeFree(b); b.where = 'cell';
+  removeFree(b);
   h.cells[h.up].items.push(b);
   layoutContainers();
   if (cellMass(h.cells[h.up]) >= S.tipMass) startTip(h);
 }
-function startTip(h) {
-  h.tipping = { t: 0, from: h.phi, to: -h.phi, dumped: false, oldUp: h.up };
-  sfx('tip');
-}
+function startTip(h) { h.tipping = { t: 0, from: h.phi, to: -h.phi, dumped: false, oldUp: h.up }; sfx('tip'); }
 function updateHive(h, dt) {
   if (!h.tipping) return;
   const T = h.tipping; T.t += dt;
   const k = Math.min(1, T.t / 0.8), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
   h.phi = T.from + (T.to - T.from) * e;
-  if (!T.dumped && k > 0.45) { // la CELL que baja vacía su contenido
+  if (!T.dumped && k > 0.45) {
     T.dumped = true;
     const s = cellSign(T.oldUp), items = h.cells[T.oldUp].items.splice(0);
     items.forEach(b => {
       const p = b.mesh.position, w = hiveToWorld(h, p.x, p.y, p.z);
+      b.mesh.visible = true;
       setFree(b, w[0], w[1], w[2], rand(-25, 25), s * rand(25, 70), rand(-10, 25));
     });
   }
   if (k >= 1) {
     h.phi = T.to; h.up = T.oldUp === 'A' ? 'B' : 'A'; h.tipping = null; h.tips++;
-    if (h.color === 'red') {
-      toast('¡HIVE TIP! +20', 'gold');
-      if (state.reserve.red > 0 && !state.unlocked) { state.reserve.red--; queueNectar('red', 1.2); toast('El HUMAN PLAYER ingresa 1 NECTAR en tu LOADING ZONE', 'info'); }
-    } else toast('El HIVE azul hizo TIP (punto para el rival)', 'bad');
-    // si la nueva CELL ya tiene masa suficiente, vuelve a voltear
+    const mine = h.color === state.player.color;
+    toast(mine ? '¡HIVE TIP! +20' : `TIP de la alianza ${ALLIANCE_ES[h.color]} (+20)`, mine ? 'gold' : 'info');
+    if (state.reserve[h.color] > 0 && !state.unlocked) {
+      state.reserve[h.color]--; queueNectar(h.color, 1.2);
+      if (mine) toast('El HUMAN PLAYER ingresa 1 NECTAR en tu LOADING ZONE', 'info');
+    }
     if (cellMass(h.cells[h.up]) >= S.tipMass) startTip(h);
   }
 }
 function queueNectar(color, delay) { state.pendingNectar.push({ color, t: delay }); }
 function spawnNectar(color) {
-  const z = color === 'red' ? ZONES.loadRed : ZONES.loadBlue;
-  const b = newBall('nectar', color, 0, 0, 0); b.mesh.userData.isBall = true;
+  const z = LOAD[color];
+  const b = newBall('nectar', color);
   setFree(b, rand(z.x0 + 2.5, z.x1 - 2.5), rand(z.y0 + 3, z.y1 - 3), 14, rand(-10, 10), rand(-10, 10), 0);
   const res = meshes.reserve[color].find(m => m.visible); if (res) res.visible = false;
 }
 
-// ============================================================ ROBOT
-function robotForward() { return [Math.cos(state.robot.h), Math.sin(state.robot.h)]; }
-function launchOrigin() {
-  const R = state.robot, [fx, fy] = robotForward();
-  return [R.x - fx * 1, R.y - fy * 1, S.launchHeight];
+// ============================================================ LANZADOR
+function robotForward(R) { return [Math.cos(R.h), Math.sin(R.h)]; }
+function launchParams(R) {
+  if (R.isPlayer) return { launchHeight: S.launchHeight, launchAngle: S.launchAngle, flyD: S.flyD, rpm: state.rpm, aimOffset: S.aimOffset, velSD: S.velSD, angSD: S.angSD, aimSD: S.aimSD };
+  return Object.assign({}, BOT_LAUNCH, { velSD: R.level.velSD, angSD: R.level.angSD, aimSD: R.level.aimSD });
 }
-function launchVel(type, noisy) {
-  const R = state.robot;
-  let v = launchSpeedIn(state.rpm, S.flyD), ang = S.launchAngle, aim = S.aimOffset;
-  if (noisy) { v *= 1 + gauss() * S.velSD / 100; ang += gauss() * S.angSD; aim += gauss() * S.aimSD; }
+function launchOrigin(R) { const [fx, fy] = robotForward(R); return [R.x - fx, R.y - fy, launchParams(R).launchHeight]; }
+function launchVel(R, noisy) {
+  const P = launchParams(R);
+  let v = launchSpeedIn(P.rpm, P.flyD), ang = P.launchAngle, aim = P.aimOffset;
+  if (noisy) { v *= 1 + gauss() * P.velSD / 100; ang += gauss() * P.angSD; aim += gauss() * P.aimSD; }
   const yaw = R.h + aim * Math.PI / 180, pit = ang * Math.PI / 180;
   return [v * Math.cos(pit) * Math.cos(yaw) + R.vx, v * Math.cos(pit) * Math.sin(yaw) + R.vy, v * Math.sin(pit)];
 }
-function launch() {
-  const R = state.robot;
-  if (R.disabled || R.fireCd > 0 || !R.held.length) return;
+function launch(R) {
+  if (R.disabled || R.fireCd > 0 || !R.held.length) return false;
   const b = R.held.shift();
-  const o = launchOrigin(), v = launchVel(b.type, true);
+  const o = launchOrigin(R), v = launchVel(R, true);
   setFree(b, o[0], o[1], o[2], v[0], v[1], v[2]);
-  b.shot = 'pending'; state.stats.shots++;
-  R.fireCd = S.fireDelay; layoutContainers(); sfx('shoot');
+  b.shot = 'pending'; b.owner = R;
+  if (R.isPlayer) state.stats.shots++;
+  R.fireCd = R.fireDelay; layoutContainers();
+  if (R.isPlayer) sfx('shoot');
+  return true;
 }
-function nearFlower() {
-  const R = state.robot, [fx, fy] = robotForward();
+function nearFlower(R) {
+  const [fx, fy] = robotForward(R);
   let best = null, bd = 1e9;
   state.flowers.forEach(f => {
     const dx = f.x - R.x, dy = f.y - R.y, d = Math.hypot(dx, dy);
@@ -563,78 +585,93 @@ function nearFlower() {
   });
   return best;
 }
-function placeInFlower() {
-  const R = state.robot; if (R.disabled || !R.held.length) return;
-  const f = nearFlower();
-  if (!f) { toast('Acércate de frente a una FLOWER para colocar', ''); return; }
-  if (f.stack.length >= FLOWER_CAP) { toast('Esa FLOWER está llena', 'bad'); return; }
-  const b = R.held.shift(); b.where = 'flower'; f.stack.push(b); state.stats.placed++;
+function placeInFlower(R) {
+  if (R.disabled || !R.held.length) return false;
+  const f = nearFlower(R);
+  if (!f) { if (R.isPlayer) toast('Acércate de frente a una FLOWER para colocar', ''); return false; }
+  if (f.stack.length >= FLOWER_CAP) { if (R.isPlayer) toast('Esa FLOWER está llena', 'bad'); return false; }
+  const b = R.held.shift(); f.stack.push(b);
+  if (R.isPlayer) state.stats.placed++;
   if (b.type === 'nectar' && !S.practice && state.t > 60) {
-    state.fouls.red += 20; state.foulLog.push('G410: NECTAR en FLOWER antes de 1:00');
-    toast('MAJOR FOUL (G410): NECTAR antes de 1:00 → +20 al rival', 'bad'); sfx('foul');
-  } else toast(`${PIECES[b.type].label} colocado en la FLOWER`, 'good');
+    state.fouls[R.color] += 20; state.foulLog[R.color].push('G410 (NECTAR en FLOWER antes de 1:00)');
+    toast(`MAJOR FOUL (G410) de la alianza ${ALLIANCE_ES[R.color]} → +20 al rival`, 'bad'); sfx('foul');
+  } else if (R.isPlayer) toast(`${PIECES[b.type].label} colocado en la FLOWER`, 'good');
   layoutContainers();
+  return true;
 }
-function dropItem() {
-  const R = state.robot; if (R.disabled || !R.held.length) return;
-  const b = R.held.shift(), [fx, fy] = robotForward();
+function dropItem(R) {
+  if (R.disabled || !R.held.length) return;
+  const b = R.held.shift(), [fx, fy] = robotForward(R);
   setFree(b, R.x + fx * (ROBOT_HALF + b.r + 0.6), R.y + fy * (ROBOT_HALF + b.r + 0.6), 6, R.vx + fx * 15, R.vy + fy * 15, 0);
   layoutContainers();
 }
-function cycleHeld() { const R = state.robot; if (R.held.length > 1) { R.held.push(R.held.shift()); layoutContainers(); } }
+function cycleHeld(R) { if (R.held.length > 1) { R.held.push(R.held.shift()); layoutContainers(); } }
+const canControl = (R, b) => b.type === 'pollen' || b.color === R.color; // G408
 
-function updateRobot(dt, inp) {
-  const R = state.robot;
+// ============================================================ MOVIMIENTO DE ROBOTS
+// cmd: { vx, vy } dirección deseada en el campo (magnitud ≤ 1) y turn (−1..1)
+function updateRobot(R, dt, cmd) {
   R.fireCd = Math.max(0, R.fireCd - dt); R.intakeCd = Math.max(0, R.intakeCd - dt); R.flowerCd = Math.max(0, R.flowerCd - dt);
   let tx = 0, ty = 0, tw = 0;
   if (!R.disabled) {
-    const [cfx, cfy] = camForward();
-    const rx = -cfy, ry = cfx; // derecha = adelante rotado +90°
-    let mx = inp.strafe, my = inp.fwd; const mag = Math.hypot(mx, my);
+    let mx = cmd.vx, my = cmd.vy; const mag = Math.hypot(mx, my);
     if (mag > 1) { mx /= mag; my /= mag; }
-    tx = (cfx * my + rx * mx) * S.maxSpeed; ty = (cfy * my + ry * mx) * S.maxSpeed;
-    tw = inp.turn * S.turnRate * Math.PI / 180;
+    tx = mx * R.maxSpeed; ty = my * R.maxSpeed;
+    tw = clamp(cmd.turn, -1, 1) * R.turnRate * Math.PI / 180;
   }
-  const dvx = tx - R.vx, dvy = ty - R.vy, dv = Math.hypot(dvx, dvy), maxDv = S.accel * dt * (R.disabled ? 3 : 1);
+  const dvx = tx - R.vx, dvy = ty - R.vy, dv = Math.hypot(dvx, dvy), maxDv = R.accel * dt * (R.disabled ? 3 : 1);
   if (dv > maxDv) { R.vx += dvx / dv * maxDv; R.vy += dvy / dv * maxDv; } else { R.vx = tx; R.vy = ty; }
-  const dw = tw - R.w, maxDw = 14 * dt * 1.2 * Math.max(1, S.turnRate / 180);
-  R.w += clamp(dw, -maxDw, maxDw);
+  const maxDw = 17 * dt * Math.max(1, R.turnRate / 180);
+  R.w += clamp(tw - R.w, -maxDw, maxDw);
   R.x += R.vx * dt; R.y += R.vy * dt; R.h = wrapAng(R.h + R.w * dt);
-  // colisiones: patas del frame y FLOWERS (robot ≈ círculo de 10.5 in)
-  const rr = 10.5;
   LEG_X.forEach(lx => {
     const cx = clamp(R.x, lx - 1.2, lx + 1.2), cy = clamp(R.y, LEG_Y0, LEG_Y1);
     const dx = R.x - cx, dy = R.y - cy, d = Math.hypot(dx, dy);
-    if (d < rr) { const nx = d ? dx / d : Math.sign(R.x - lx) || 1, ny = d ? dy / d : 0; R.x = cx + nx * rr; R.y = cy + ny * rr; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * nx; R.vy -= vn * ny; } }
+    if (d < ROBOT_R) { const nx = d ? dx / d : Math.sign(R.x - lx) || 1, ny = d ? dy / d : 0; R.x = cx + nx * ROBOT_R; R.y = cy + ny * ROBOT_R; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * nx; R.vy -= vn * ny; } }
   });
   state.flowers.forEach(f => {
-    const dx = R.x - f.x, dy = R.y - f.y, d = Math.hypot(dx, dy), m = rr + FLOWER_R - 2;
+    const dx = R.x - f.x, dy = R.y - f.y, d = Math.hypot(dx, dy), m = ROBOT_R + FLOWER_R - 2;
     if (d < m) { const nx = dx / d, ny = dy / d; R.x = f.x + nx * m; R.y = f.y + ny * m; const vn = R.vx * nx + R.vy * ny; if (vn < 0) { R.vx -= vn * nx; R.vy -= vn * ny; } }
   });
-  // paredes (extensión del cuadrado rotado)
-  const e = ROBOT_HALF * (Math.abs(Math.cos(R.h)) + Math.abs(Math.sin(R.h)));
-  if (R.x < e) { R.x = e; R.vx = Math.max(0, R.vx); } if (R.x > FIELD - e) { R.x = FIELD - e; R.vx = Math.min(0, R.vx); }
-  if (R.y < e) { R.y = e; R.vy = Math.max(0, R.vy); } if (R.y > FIELD - e) { R.y = FIELD - e; R.vy = Math.min(0, R.vy); }
+  clampToWalls(R);
   // recoger POLLEN desde la base de una FLOWER
   if (!R.disabled && R.intake && R.held.length < MAX_HELD && R.flowerCd <= 0) {
-    const f = nearFlower();
+    const f = nearFlower(R);
     if (f) {
       let b = null;
       if (f.lower.length) b = f.lower.shift();
       else if (f.stack.length && f.stack[0].type === 'pollen') b = f.stack.shift();
-      if (b) { b.where = 'held'; R.held.push(b); R.flowerCd = 0.55; layoutContainers(); sfx('pick'); }
+      if (b) { R.held.push(b); R.flowerCd = 0.55; layoutContainers(); if (R.isPlayer) sfx('pick'); }
+    }
+  }
+}
+function clampToWalls(R) {
+  const e = ROBOT_HALF * (Math.abs(Math.cos(R.h)) + Math.abs(Math.sin(R.h)));
+  if (R.x < e) { R.x = e; R.vx = Math.max(0, R.vx); } if (R.x > FIELD - e) { R.x = FIELD - e; R.vx = Math.min(0, R.vx); }
+  if (R.y < e) { R.y = e; R.vy = Math.max(0, R.vy); } if (R.y > FIELD - e) { R.y = FIELD - e; R.vy = Math.min(0, R.vy); }
+}
+function robotCollisions() {
+  const rs = state.robots;
+  for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
+    const a = rs[i], b = rs[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), m = ROBOT_R * 2 - 1.5;
+    if (d < m && d > 0.01) {
+      const nx = dx / d, ny = dy / d, o = (m - d) / 2;
+      a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o;
+      const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+      if (rv < 0) { a.vx += rv * nx * 0.5; a.vy += rv * ny * 0.5; b.vx -= rv * nx * 0.5; b.vy -= rv * ny * 0.5; }
+      clampToWalls(a); clampToWalls(b);
     }
   }
 }
 
 // ============================================================ ELEMENTOS LIBRES
 function updateBalls(dt) {
-  const R = state.robot, [fx, fy] = robotForward();
-  const cs = Math.cos(R.h), sn = Math.sin(R.h);
+  const player = state.player;
+  outer:
   for (let i = state.balls.length - 1; i >= 0; i--) {
     const b = state.balls[i];
     const onFloor = b.z <= b.r + 0.05 && Math.abs(b.vz) < 1;
-    if (!onFloor) { // vuelo con arrastre
+    if (!onFloor) {
       const k = dragK(b.type), sp = Math.hypot(b.vx, b.vy, b.vz);
       const px = b.x, py = b.y, pz = b.z;
       b.vx += -k * sp * b.vx * dt; b.vy += -k * sp * b.vy * dt; b.vz += (-G_IN - k * sp * b.vz) * dt;
@@ -642,57 +679,58 @@ function updateBalls(dt) {
       if (b.z > 20) {
         const hit = checkOpenings(px, py, pz, b.x, b.y, b.z, b.r);
         if (hit) {
+          const byPlayer = b.owner === player;
           if (hit.res === 'clear') {
-            if (b.shot === 'pending') { state.stats.clear++; if (hit.hive.color === 'red') toast('¡Entrada limpia!', 'good'); }
-            b.shot = 'done'; enterCell(b, hit.hive); sfx('score'); continue;
-          } else {
-            const s = cellSign(hit.hive.up), n = rotX(hit.hive.phi, 0, s, 0);
-            const vn = b.vx * n[0] + b.vy * n[1] + b.vz * n[2];
-            b.vx = (b.vx - 2 * vn * n[0]) * 0.4; b.vy = (b.vy - 2 * vn * n[1]) * 0.4; b.vz = (b.vz - 2 * vn * n[2]) * 0.4;
-            b.x = px; b.y = py; b.z = pz;
-            if (b.shot === 'pending') { b.shot = 'done'; state.stats.rim++; if (hit.hive.color === 'red') toast(hit.res === 'rim' ? 'Rebotó en el borde' : 'Golpeó la CELL por fuera', 'bad'); }
-            sfx('rim');
+            if (b.shot === 'pending' && byPlayer) { state.stats.clear++; toast(hit.hive.color === player.color ? '¡Entrada limpia!' : 'Entró en la CELL rival', hit.hive.color === player.color ? 'good' : 'bad'); }
+            b.shot = 'done'; enterCell(b, hit.hive); if (byPlayer) sfx('score'); continue;
           }
+          const s = cellSign(hit.hive.up), n = rotX(hit.hive.phi, 0, s, 0);
+          const vn = b.vx * n[0] + b.vy * n[1] + b.vz * n[2];
+          b.vx = (b.vx - 2 * vn * n[0]) * 0.4; b.vy = (b.vy - 2 * vn * n[1]) * 0.4; b.vz = (b.vz - 2 * vn * n[2]) * 0.4;
+          b.x = px; b.y = py; b.z = pz;
+          if (b.shot === 'pending' && byPlayer) { state.stats.rim++; toast(hit.res === 'rim' ? 'Rebotó en el borde' : 'Golpeó la CELL por fuera', 'bad'); sfx('rim'); }
+          b.shot = 'done';
         }
       }
       if (b.z < b.r) {
-        b.z = b.r;
-        if (b.shot === 'pending') b.shot = 'done';
+        b.z = b.r; b.shot = b.shot === 'pending' ? 'done' : b.shot;
         b.vz = Math.abs(b.vz) > 25 ? -b.vz * 0.35 : 0;
         b.vx *= 0.7; b.vy *= 0.7;
       }
-    } else { // rodando
+    } else {
       b.z = b.r; b.vz = 0;
       const damp = Math.exp(-2.2 * dt); b.vx *= damp; b.vy *= damp;
       if (Math.hypot(b.vx, b.vy) < 0.8) { b.vx = 0; b.vy = 0; }
       b.x += b.vx * dt; b.y += b.vy * dt;
     }
-    // paredes
     if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx) * 0.45; } if (b.x > FIELD - b.r) { b.x = FIELD - b.r; b.vx = -Math.abs(b.vx) * 0.45; }
     if (b.y < b.r) { b.y = b.r; b.vy = Math.abs(b.vy) * 0.45; } if (b.y > FIELD - b.r) { b.y = FIELD - b.r; b.vy = -Math.abs(b.vy) * 0.45; }
     if (b.z < 14) {
-      // patas del frame y FLOWERS
       LEG_X.forEach(lx => { if (b.y > LEG_Y0 && b.y < LEG_Y1 && Math.abs(b.x - lx) < 1.2 + b.r) { const s = Math.sign(b.x - lx) || 1; b.x = lx + s * (1.2 + b.r); b.vx = s * Math.abs(b.vx) * 0.4; } });
       state.flowers.forEach(f => { const dx = b.x - f.x, dy = b.y - f.y, d = Math.hypot(dx, dy), m = FLOWER_R + b.r - 1; if (d < m && d > 0) { b.x = f.x + dx / d * m; b.y = f.y + dy / d * m; } });
-      // robot: recoger con el intake o empujar
+    }
+    if (b.shot === 'pending' || b.z >= 8) continue;
+    // robots: recoger con el intake o empujar
+    for (const R of state.robots) {
+      const cs = Math.cos(R.h), sn = Math.sin(R.h);
       const dx = b.x - R.x, dy = b.y - R.y, lx = dx * cs + dy * sn, ly = -dx * sn + dy * cs, ext = ROBOT_HALF + b.r;
-      if (b.shot !== 'pending' && b.z < 8 && Math.abs(lx) < ext + 1.6 && Math.abs(ly) < ext) {
-        const canTake = b.type === 'pollen' || b.color === 'red';
-        if (R.intake && !R.disabled && lx > 0 && Math.abs(ly) < 7.5 && R.held.length < MAX_HELD && R.intakeCd <= 0 && canTake && b.z < 6) {
-          removeFree(b); b.where = 'held'; b.shot = null; R.held.push(b); R.intakeCd = 0.14; layoutContainers(); sfx('pick'); continue;
-        }
-        if (!canTake && lx > 0 && Math.abs(ly) < 7.5 && R.intake && !b.warned) { b.warned = true; toast('G408: no puedes controlar NECTAR rival', 'bad'); }
-        if (Math.abs(lx) < ext && Math.abs(ly) < ext) {
-          const pxx = ext - Math.abs(lx), pyy = ext - Math.abs(ly);
-          let nlx = lx, nly = ly;
-          if (pxx < pyy) nlx = Math.sign(lx) * ext; else nly = Math.sign(ly) * ext;
-          b.x = R.x + nlx * cs - nly * sn; b.y = R.y + nlx * sn + nly * cs;
-          b.vx = R.vx * 1.05; b.vy = R.vy * 1.05;
-        }
+      if (Math.abs(lx) >= ext + 1.6 || Math.abs(ly) >= ext) continue;
+      const ok = canControl(R, b);
+      if (R.intake && !R.disabled && lx > 0 && Math.abs(ly) < 7.5 && R.held.length < MAX_HELD && R.intakeCd <= 0 && ok && b.z < 6) {
+        removeFree(b); b.shot = null; b.owner = null; R.held.push(b); R.intakeCd = 0.14; layoutContainers();
+        if (R.isPlayer) sfx('pick');
+        continue outer;
+      }
+      if (!ok && R.isPlayer && lx > 0 && Math.abs(ly) < 7.5 && R.intake && !b.warned) { b.warned = true; toast('G408: no puedes controlar NECTAR rival', 'bad'); }
+      if (Math.abs(lx) < ext) {
+        const pxx = ext - Math.abs(lx), pyy = ext - Math.abs(ly);
+        let nlx = lx, nly = ly;
+        if (pxx < pyy) nlx = Math.sign(lx) * ext; else nly = Math.sign(ly) * ext;
+        b.x = R.x + nlx * cs - nly * sn; b.y = R.y + nlx * sn + nly * cs;
+        b.vx = R.vx * 1.05; b.vy = R.vy * 1.05;
       }
     }
   }
-  // separación entre elementos en el piso
   const fl = state.balls.filter(b => b.z < 8);
   for (let i = 0; i < fl.length; i++) for (let j = i + 1; j < fl.length; j++) {
     const a = fl[i], c = fl[j], dx = c.x - a.x, dy = c.y - a.y, m = a.r + c.r, d2 = dx * dx + dy * dy;
@@ -703,21 +741,190 @@ function updateBalls(dt) {
   }
 }
 
-// ============================================================ TRAYECTORIA PREVISTA
-function predictShot() {
-  const R = state.robot; if (!R.held.length) return null;
-  const type = R.held[0].type, k = dragK(type), r = PIECES[type].r;
-  let [x, y, z] = launchOrigin(), [vx, vy, vz] = launchVel(type, false);
-  const pts = [[x, y, z]], dt = 1 / 240; let res = 'miss', hiveColor = null;
-  for (let i = 0; i < 900; i++) {
+// ============================================================ TRAYECTORIAS
+function simShot(type, x, y, z, vx, vy, vz, hives, dt, collect) {
+  const k = dragK(type), r = PIECES[type].r, pts = collect ? [[x, y, z]] : null;
+  for (let i = 0; i < 4 / dt; i++) {
     const sp = Math.hypot(vx, vy, vz), px = x, py = y, pz = z;
     vx += -k * sp * vx * dt; vy += -k * sp * vy * dt; vz += (-G_IN - k * sp * vz) * dt;
     x += vx * dt; y += vy * dt; z += vz * dt;
-    if (i % 2 === 0) pts.push([x, y, z]);
-    if (z > 20) { const hit = checkOpenings(px, py, pz, x, y, z, r); if (hit) { res = hit.res; hiveColor = hit.hive.color; pts.push([x, y, z]); break; } }
+    if (collect && i % 2 === 0) pts.push([x, y, z]);
+    if (z > 20) { const hit = checkOpenings(px, py, pz, x, y, z, r, hives); if (hit) { if (collect) pts.push([x, y, z]); return { pts, res: hit.res, hiveColor: hit.hive.color }; } }
     if (z < r || x < 0 || x > FIELD || y < 0 || y > FIELD) break;
   }
-  return { pts, res, hiveColor };
+  return { pts, res: 'miss', hiveColor: null };
+}
+function predictShot(R) {
+  if (!R.held.length) return null;
+  const [x, y, z] = launchOrigin(R), [vx, vy, vz] = launchVel(R, false);
+  return simShot(R.held[0].type, x, y, z, vx, vy, vz, null, 1 / 240, true);
+}
+
+// Puntos de tiro para los bots: posiciones desde donde el tiro entra limpio, incluso con pequeños errores
+const spotCache = {};
+function getSpots(color, up) {
+  const key = color + up + S.cd;
+  if (spotCache[key]) return spotCache[key];
+  const fake = { color, x: color === 'red' ? 60 : 84, phi: up === 'A' ? HIVE_TILT : -HIVE_TILT, up, tipping: null };
+  const oc = openingCenter(fake), spots = [];
+  const v0 = launchSpeedIn(BOT_LAUNCH.rpm, BOT_LAUNCH.flyD), pit = BOT_LAUNCH.launchAngle * Math.PI / 180;
+  const tests = [[0, 0], [1.4, 0], [-1.4, 0], [0, 0.025], [0, -0.025]];
+  for (let x = 12; x <= 132; x += 4) for (let y = 12; y <= 132; y += 4) {
+    if (LEG_X.some(lx => Math.abs(x - lx) < 13 && y > LEG_Y0 - 12 && y < LEG_Y1 + 12)) continue;
+    if (FLOWERS_DEF.some(f => Math.hypot(f.x - x, f.y - y) < 17)) continue;
+    const d = Math.hypot(oc[0] - x, oc[1] - y); if (d < 15 || d > 110) continue;
+    const h = Math.atan2(oc[1] - y, oc[0] - x), ox = x - Math.cos(h), oy = y - Math.sin(h);
+    let ok = true;
+    for (const [da, dv] of tests) {
+      const yaw = h + da * Math.PI / 180, v = v0 * (1 + dv);
+      const r = simShot('pollen', ox, oy, BOT_LAUNCH.launchHeight, v * Math.cos(pit) * Math.cos(yaw), v * Math.cos(pit) * Math.sin(yaw), v * Math.sin(pit), [fake], 1 / 150, false);
+      if (r.res !== 'clear') { ok = false; break; }
+    }
+    if (ok) spots.push({ x, y, h, d });
+  }
+  spotCache[key] = spots;
+  return spots;
+}
+
+// ============================================================ IA DE LOS BOTS
+function aiThink(R) {
+  const A = R.ai, t = state.t, timed = !S.practice;
+  const hive = state.hives[R.color];
+  const saveNectar = timed && t <= 75;
+  A.target = null; A.flower = null;
+  if (timed && t <= 13) { A.mode = 'park'; A.goal = parkSpot(R); return; }
+  if (timed && t <= 60 && R.held.some(b => b.type === 'nectar')) {
+    const f = pickFlower(R);
+    if (f) { A.mode = 'place'; A.flower = f; A.goal = flowerSpot(f); return; }
+  }
+  const shootable = R.held.filter(b => !(saveNectar && b.type === 'nectar')).length;
+  const target = R.held.length < MAX_HELD ? pickCollect(R, saveNectar) : null;
+  const tDist = target ? dist(R, target.pos) : 1e9;
+  if (shootable && (R.held.length >= MAX_HELD || !target || (shootable >= 2 && tDist > 45))) {
+    const up = hive.tipping ? (hive.tipping.oldUp === 'A' ? 'B' : 'A') : hive.up;
+    const spot = pickSpot(R, up);
+    if (spot) { A.mode = 'shoot'; A.goal = { x: spot.x, y: spot.y, h: spot.h }; A.spotUp = up; return; }
+  }
+  if (target) { A.mode = 'collect'; A.target = target; A.goal = target.flower ? flowerSpot(target.flower) : { x: target.pos.x, y: target.pos.y, h: null }; return; }
+  A.mode = 'idle'; A.goal = { x: R.color === 'red' ? 36 : 108, y: R.color === 'red' ? 110 : 34, h: null };
+}
+function pickCollect(R, saveNectar) {
+  let best = null, bs = 1e9;
+  const claimed = state.robots.filter(o => o !== R && o.ai && o.ai.target).map(o => o.ai.target.ball || o.ai.target.flower);
+  state.balls.forEach(b => {
+    if (b.z > 4 || Math.hypot(b.vx, b.vy) > 30 || !canControl(R, b) || claimed.includes(b)) return;
+    if (rectOverlapCircle(GARDEN[R.color], b.x, b.y, b.r + 2)) return; // no sacar puntos de su propio GARDEN
+    if (LEG_X.some(lx => Math.abs(b.x - lx) < 3 && b.y > LEG_Y0 - 2 && b.y < LEG_Y1 + 2)) return;
+    let s = dist(R, b);
+    if (b.type === 'nectar') s -= saveNectar ? 60 : 15;
+    if (state.robots.some(o => o !== R && dist(o, b) < 14)) s += 40;
+    if (s < bs) { bs = s; best = { ball: b, pos: b }; }
+  });
+  state.flowers.forEach(f => {
+    if (claimed.includes(f)) return;
+    if (!f.lower.length && !(f.stack.length && f.stack[0].type === 'pollen')) return;
+    const p = flowerSpot(f), s = dist(R, p) + 12;
+    if (s < bs) { bs = s; best = { flower: f, pos: p }; }
+  });
+  return best;
+}
+function pickSpot(R, up) {
+  const spots = getSpots(R.color, up); if (!spots.length) return null;
+  const A = R.ai;
+  if (A.mode === 'shoot' && A.goal && A.spotUp === up && !state.robots.some(o => o !== R && dist(o, A.goal) < 13 && Math.hypot(o.vx, o.vy) < 10)) return { x: A.goal.x, y: A.goal.y, h: A.goal.h };
+  let best = null, bs = 1e9;
+  spots.forEach(s => {
+    let c = dist(R, s) + Math.abs(s.d - 40) * 0.3;
+    state.robots.forEach(o => { if (o !== R) { const d = dist(o, s); if (d < 22) c += 80 - d; if (o.ai && o.ai.goal && dist(o.ai.goal, s) < 22) c += 60; } });
+    if (c < bs) { bs = c; best = s; }
+  });
+  return best;
+}
+function flowerSpot(f) {
+  const [wx, wy] = flowerWallDir(f), off = ROBOT_HALF + FLOWER_R + 3.5;
+  return { x: f.x - wx * off, y: f.y - wy * off, h: Math.atan2(wy, wx) };
+}
+function pickFlower(R) {
+  let best = null, bs = 1e9;
+  state.flowers.forEach(f => {
+    if (f.stack.length >= FLOWER_CAP) return;
+    const nec = f.stack.filter(b => b.type === 'nectar');
+    const top = nec.length ? nec[nec.length - 1].color : null;
+    let s = dist(R, f);
+    if (top === R.color) s += 120;            // ya es suya
+    else if (top) s -= 20 + f.stack.length * 6; // robar una FLOWER rival vale más
+    if (state.robots.some(o => o !== R && o.ai && o.ai.flower === f)) s += 80;
+    if (s < bs) { bs = s; best = f; }
+  });
+  return best;
+}
+function parkSpot(R) {
+  const mates = state.robots.filter(o => o.color === R.color);
+  const k = mates.indexOf(R);
+  return R.color === 'red' ? { x: 13, y: k ? 46 : 30, h: null } : { x: 131, y: k ? 98 : 114, h: null };
+}
+function navWaypoint(R, gx, gy) { // rodear las patas del frame del HIVE
+  for (const lx of LEG_X) {
+    if ((R.x - lx) * (gx - lx) >= 0) continue;
+    const f = (lx - R.x) / (gx - R.x), cy = R.y + (gy - R.y) * f;
+    if (cy > LEG_Y0 - ROBOT_R - 1 && cy < LEG_Y1 + ROBOT_R + 1) {
+      // ir a la esquina del lado del robot, cruzar por fuera del extremo de la pata y seguir
+      const ey = (cy < PIVOT_Y ? LEG_Y0 - ROBOT_R - 4 : LEG_Y1 + ROBOT_R + 4);
+      const side = R.x < lx ? -1 : 1, off = ROBOT_R + 4;
+      if (Math.abs(R.y - ey) < 5) return { x: lx - side * off, y: ey, via: true };
+      return { x: lx + side * off, y: ey, via: true };
+    }
+  }
+  return { x: gx, y: gy };
+}
+function aiControl(R, dt) {
+  const A = R.ai, idle = { vx: 0, vy: 0, turn: 0 };
+  if (R.disabled) return idle;
+  A.think -= dt;
+  if (A.mode === 'collect' && A.target && A.target.ball && A.target.ball.where !== 'free') A.think = 0;
+  if (A.mode === 'collect' && A.target && A.target.flower) { const f = A.target.flower; if (!f.lower.length && !(f.stack.length && f.stack[0].type === 'pollen')) A.think = 0; }
+  if (R.held.length >= MAX_HELD && A.mode === 'collect') A.think = 0;
+  if (A.think <= 0 || !A.goal) { aiThink(R); A.think = R.level.think * rand(0.8, 1.3); }
+  if (A.escape) {
+    A.escape.t -= dt; if (A.escape.t <= 0) A.escape = null;
+    else return { vx: A.escape.vx, vy: A.escape.vy, turn: 0 };
+  }
+  let gx = A.goal.x, gy = A.goal.y;
+  const gh = A.goal.h;
+  const chasing = A.mode === 'collect' && A.target && A.target.ball;
+  if (chasing) { gx = A.target.ball.x; gy = A.target.ball.y; }
+  const wp = navWaypoint(R, gx, gy);
+  const dx = wp.x - R.x, dy = wp.y - R.y, d = Math.hypot(dx, dy), dGoal = Math.hypot(gx - R.x, gy - R.y);
+  const travelH = Math.atan2(dy, dx);
+  let wantH = (gh != null && dGoal < 26) ? gh : (d > 1 ? travelH : R.h);
+  if (chasing) wantH = travelH;
+  const herr = wrapAng(wantH - R.h);
+  let speed = wp.via ? 1 : clamp(d / 18, 0, 1);
+  if (chasing) speed = Math.max(0.35, speed) * (Math.abs(herr) > 0.6 ? 0.35 : 1);
+  if (d < 1.2 && !wp.via) speed = 0;
+  const cmd = { vx: d > 0.01 ? dx / d * speed : 0, vy: d > 0.01 ? dy / d * speed : 0, turn: clamp(herr * 2.6, -1, 1) };
+  const v = Math.hypot(R.vx, R.vy);
+  if (speed > 0.4 && v < 4) { A.stuckT += dt; if (A.stuckT > 1.1) { const a = rand(0, Math.PI * 2); A.escape = { t: 0.6, vx: Math.cos(a), vy: Math.sin(a) }; A.stuckT = 0; A.think = 0; } }
+  else A.stuckT = Math.max(0, A.stuckT - dt);
+  const arrived = dGoal < 3 && Math.abs(herr) < (A.mode === 'shoot' ? 0.03 : 0.2) && v < 8;
+  if (A.mode === 'shoot' && arrived) {
+    const hive = state.hives[R.color];
+    const saveNectar = !S.practice && state.t <= 75;
+    if (!hive.tipping && hive.up === A.spotUp) {
+      if (saveNectar && R.held[0] && R.held[0].type === 'nectar') cycleHeld(R);
+      if (R.held[0] && !(saveNectar && R.held[0].type === 'nectar')) launch(R);
+      else A.think = 0;
+    } else if (hive.up !== A.spotUp && !hive.tipping) A.think = 0;
+    if (!R.held.length) A.think = 0;
+  }
+  if (A.mode === 'place' && arrived && R.flowerCd <= 0) {
+    const i = R.held.findIndex(b => b.type === 'nectar');
+    if (i > 0) { const [b] = R.held.splice(i, 1); R.held.unshift(b); }
+    if (i >= 0) placeInFlower(R);
+    R.flowerCd = 0.6; A.think = 0;
+  }
+  if (A.mode === 'park' && dGoal < 2) return idle;
+  return cmd;
 }
 
 // ============================================================ PUNTAJE
@@ -725,7 +932,7 @@ function computeScore() {
   const out = {};
   ['red', 'blue'].forEach(col => {
     const h = state.hives[col], upCell = h.tipping ? h.tipping.oldUp : h.up;
-    out[col] = { tips: h.tips, cell: h.cells[upCell].items.length, bottom: 0, owned: 0, ownedN: 0, garden: 0, park: 0, foulsFor: 0 };
+    out[col] = { tips: h.tips, cell: h.cells[upCell].items.length, bottom: 0, owned: 0, ownedN: 0, garden: 0, park: 0, parkN: 0, foulsFor: 0 };
   });
   state.flowers.forEach(f => {
     const nec = f.stack.filter(b => b.type === 'nectar');
@@ -739,20 +946,19 @@ function computeScore() {
     if (rectOverlapCircle(ZONES.gardenRed, b.x, b.y, b.r)) out.red.garden++;
     if (rectOverlapCircle(ZONES.gardenBlue, b.x, b.y, b.r)) out.blue.garden++;
   });
-  if (robotInZone(ZONES.loadRed)) out.red.park = 5;
-  out.blue.foulsFor = state.fouls.red;
+  state.robots.forEach(R => { if (robotInZone(R, LOAD[R.color])) { out[R.color].park += 5; out[R.color].parkN++; } });
+  out.red.foulsFor = state.fouls.blue; out.blue.foulsFor = state.fouls.red;
   ['red', 'blue'].forEach(col => {
     const o = out[col];
     o.total = o.tips * 20 + o.cell * 2 + o.bottom + o.owned + o.garden + o.park + o.foulsFor;
   });
   return out;
 }
-function robotInZone(z) { // SAT entre el cuadrado rotado del robot y el rectángulo de la zona
-  const R = state.robot, c = Math.cos(R.h), s = Math.sin(R.h);
+function robotInZone(R, z) { // SAT entre el cuadrado rotado del robot y el rectángulo
+  const c = Math.cos(R.h), s = Math.sin(R.h);
   const corners = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => [R.x + (a * c - b * s) * ROBOT_HALF, R.y + (a * s + b * c) * ROBOT_HALF]);
   const zc = [[z.x0, z.y0], [z.x1, z.y0], [z.x1, z.y1], [z.x0, z.y1]];
-  const axes = [[1, 0], [0, 1], [c, s], [-s, c]];
-  return axes.every(([ax, ay]) => {
+  return [[1, 0], [0, 1], [c, s], [-s, c]].every(([ax, ay]) => {
     const p1 = corners.map(p => p[0] * ax + p[1] * ay), p2 = zc.map(p => p[0] * ax + p[1] * ay);
     return Math.max(...p1) >= Math.min(...p2) && Math.max(...p2) >= Math.min(...p1);
   });
@@ -772,66 +978,112 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }
 
 function onAction(code) {
   if (code === 'KeyP' || code === 'Escape') { togglePause(); return; }
-  if (code === 'KeyC') { state.camMode = (state.camMode + 1) % 3; toast(['Cámara: piloto (área de alianza)', 'Cámara: seguimiento', 'Cámara: cenital'][state.camMode], 'info'); return; }
+  if (code === 'KeyC') { setCam((cam.mode + 1) % CAMS.length); return; }
+  const dn = /^(Digit|Numpad)([1-4])$/.exec(code); if (dn) { setCam(+dn[2] - 1); return; }
+  if (code === 'Digit0' || code === 'Numpad0') { resetView(); return; }
+  if (code === 'Equal' || code === 'NumpadAdd') { zoomBy(1 / 1.15); return; }
+  if (code === 'Minus' || code === 'NumpadSubtract') { zoomBy(1.15); return; }
   if (code === 'KeyT') { state.preview = !state.preview; return; }
   if (state.phase !== 'play') return;
-  if (code === 'Space') launch();
-  if (code === 'KeyI') { state.robot.intake = !state.robot.intake; }
-  if (code === 'KeyR' || code === 'KeyF') placeInFlower();
-  if (code === 'KeyG') dropItem();
-  if (code === 'Tab') cycleHeld();
+  const P = state.player;
+  if (code === 'Space') launch(P);
+  if (code === 'KeyI') P.intake = !P.intake;
+  if (code === 'KeyR' || code === 'KeyF') placeInFlower(P);
+  if (code === 'KeyG') dropItem(P);
+  if (code === 'Tab') cycleHeld(P);
   if (code === 'ArrowUp') changeRpm(100);
   if (code === 'ArrowDown') changeRpm(-100);
 }
 function changeRpm(d) { state.rpm = clamp(state.rpm + d, 500, 8000); }
 function readInput() {
-  const inp = { fwd: 0, strafe: 0, turn: 0 };
-  if (keys.KeyW) inp.fwd += 1; if (keys.KeyS) inp.fwd -= 1;
-  if (keys.KeyD) inp.strafe += 1; if (keys.KeyA) inp.strafe -= 1;
-  if (keys.KeyE || keys.ArrowRight) inp.turn += 1; if (keys.KeyQ || keys.ArrowLeft) inp.turn -= 1;
+  let fwd = 0, strafe = 0, turn = 0;
+  if (keys.KeyW) fwd += 1; if (keys.KeyS) fwd -= 1;
+  if (keys.KeyD) strafe += 1; if (keys.KeyA) strafe -= 1;
+  if (keys.KeyE || keys.ArrowRight) turn += 1; if (keys.KeyQ || keys.ArrowLeft) turn -= 1;
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const gp = pads && [...pads].find(p => p);
   if (gp) {
     const dz = v => Math.abs(v) < 0.12 ? 0 : v;
-    inp.strafe += dz(gp.axes[0] || 0); inp.fwd -= dz(gp.axes[1] || 0); inp.turn += dz(gp.axes[2] || 0);
+    strafe += dz(gp.axes[0] || 0); fwd -= dz(gp.axes[1] || 0); turn += dz(gp.axes[2] || 0);
     const pressed = gp.buttons.map(b => b.pressed || b.value > 0.5);
     const edge = i => pressed[i] && !padPrev[i];
     if (edge(9)) togglePause();
+    if (edge(8)) setCam((cam.mode + 1) % CAMS.length);
     if (state.phase === 'play') {
-      if (edge(0) || edge(7)) launch();
-      if (edge(2)) placeInFlower();
-      if (edge(1)) dropItem();
-      if (edge(3)) cycleHeld();
-      if (edge(4)) state.robot.intake = !state.robot.intake;
+      const P = state.player;
+      if (edge(0) || edge(7)) launch(P);
+      if (edge(2)) placeInFlower(P);
+      if (edge(1)) dropItem(P);
+      if (edge(3)) cycleHeld(P);
+      if (edge(4)) P.intake = !P.intake;
       if (edge(12)) changeRpm(100);
       if (edge(13)) changeRpm(-100);
+      if (edge(14)) zoomBy(1.15);
+      if (edge(15)) zoomBy(1 / 1.15);
     }
     padPrev = pressed;
   }
-  inp.fwd = clamp(inp.fwd, -1, 1); inp.strafe = clamp(inp.strafe, -1, 1); inp.turn = clamp(inp.turn, -1, 1);
-  return inp;
+  fwd = clamp(fwd, -1, 1); strafe = clamp(strafe, -1, 1);
+  const [cfx, cfy] = camForward(), rx = -cfy, ry = cfx;
+  return { vx: cfx * fwd + rx * strafe, vy: cfy * fwd + ry * strafe, turn: clamp(turn, -1, 1) };
 }
 
 // ============================================================ CÁMARA
-const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-let camInit = false;
+// Cada cámara: punto mirado (look) y desplazamiento (off) en coords del campo.
+// El usuario puede girar (yaw), inclinar (pitch) y hacer zoom sobre cada una.
+const CAMS = [
+  { name: 'Piloto (área roja)', look: () => [76, 72, 16], off: [-116, 0, 64] },
+  { name: 'Seguimiento', look: R => { const [fx, fy] = robotForward(R); return [R.x + fx * 30, R.y + fy * 30, 10]; },
+    off: R => { const [fx, fy] = robotForward(R); return [-fx * 76, -fy * 76, 32]; } },
+  { name: 'Cenital', look: () => [72, 72, 0], off: [0, 1.5, 235] },
+  { name: 'Público', look: () => [72, 76, 10], off: [0, 150, 95] },
+];
+const cam = { mode: 0, zoom: [1, 1, 1, 1], yaw: [0, 0, 0, 0], pitch: [0, 0, 0, 0], az: 0, init: false };
+let camPos, camLook, camUp;
+function setCam(m) { cam.mode = m; toast('Cámara: ' + CAMS[m].name, 'info'); updateCamBar(); }
+function zoomBy(f) { cam.zoom[cam.mode] = clamp(cam.zoom[cam.mode] * f, 0.3, 2.6); updateCamBar(); }
+function resetView() { cam.zoom[cam.mode] = 1; cam.yaw[cam.mode] = 0; cam.pitch[cam.mode] = 0; updateCamBar(); }
+function updateCamBar() {
+  document.querySelectorAll('#camModes button').forEach(b => b.classList.toggle('on', +b.dataset.cam === cam.mode));
+  $('zoomLab').textContent = Math.round(100 / cam.zoom[cam.mode]) + '%';
+}
 function camForward() {
-  if (state.camMode === 2) return [0, -1];          // cenital: arriba de la pantalla = pared trasera
-  if (state.camMode === 1) return robotForward();    // seguimiento: controles relativos al robot
-  const d = new THREE.Vector3(); camera.getWorldDirection(d);
-  const fx = d.x, fy = d.z, L = Math.hypot(fx, fy) || 1;
-  return [fx / L, fy / L];
+  if (cam.mode === 1 && Math.abs(cam.yaw[1]) < 0.35) return robotForward(state.player); // seguimiento: relativo al robot
+  return [-Math.cos(cam.az), -Math.sin(cam.az)];
+}
+function initCameraControls() {
+  camPos = new THREE.Vector3(); camLook = new THREE.Vector3(); camUp = new THREE.Vector3(0, 1, 0);
+  const el = renderer.domElement;
+  let drag = null;
+  el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
+    cam.yaw[cam.mode] -= dx * 0.006; cam.pitch[cam.mode] = clamp(cam.pitch[cam.mode] + dy * 0.004, -1.4, 1.4);
+  });
+  const end = () => { drag = null; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('dblclick', resetView);
+  el.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
+  document.querySelectorAll('#camModes button').forEach(b => b.addEventListener('click', () => { setCam(+b.dataset.cam); b.blur(); }));
+  $('zoomIn').onclick = e => { zoomBy(1 / 1.2); e.currentTarget.blur(); };
+  $('zoomOut').onclick = e => { zoomBy(1.2); e.currentTarget.blur(); };
+  $('camReset').onclick = e => { resetView(); e.currentTarget.blur(); };
+  document.querySelectorAll('#camBar button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
+  updateCamBar();
 }
 function updateCamera(dt) {
-  const R = state.robot; let pos, look;
-  if (state.camMode === 0) { pos = f2t(-40, 72, 80); look = f2t(80, 72, 16); camera.up.set(0, 1, 0); }
-  else if (state.camMode === 1) {
-    const [fx, fy] = robotForward();
-    pos = f2t(R.x - fx * 46, R.y - fy * 46, 42); look = f2t(R.x + fx * 30, R.y + fy * 30, 10); camera.up.set(0, 1, 0);
-  } else { pos = f2t(72, 74, 235); look = f2t(72, 72, 0); camera.up.set(0, 0, -1); }
-  const k = camInit ? 1 - Math.exp(-dt * (state.camMode === 1 ? 6 : 10)) : 1; camInit = true;
-  camPos.lerp(pos, k); camLook.lerp(look, k);
-  camera.position.copy(camPos); camera.lookAt(camLook);
+  const R = state.player, C = CAMS[cam.mode], m = cam.mode;
+  const look = C.look(R), off = typeof C.off === 'function' ? C.off(R) : C.off;
+  let r = Math.hypot(...off), az = Math.atan2(off[1], off[0]), el = Math.asin(off[2] / r);
+  az += cam.yaw[m]; el = clamp(el - cam.pitch[m], 0.06, 1.5675); r *= cam.zoom[m];
+  cam.az = az;
+  const ox = r * Math.cos(el) * Math.cos(az), oy = r * Math.cos(el) * Math.sin(az), oz = r * Math.sin(el);
+  const pos = f2t(look[0] + ox, look[1] + oy, look[2] + oz), lk = f2t(...look);
+  const up = el > 1.25 ? new THREE.Vector3(-Math.cos(az), 0, -Math.sin(az)) : new THREE.Vector3(0, 1, 0);
+  const k = cam.init ? 1 - Math.exp(-dt * (m === 1 ? 6 : 12)) : 1; cam.init = true;
+  camPos.lerp(pos, k); camLook.lerp(lk, k); camUp.lerp(up, k).normalize();
+  camera.position.copy(camPos); camera.up.copy(camUp); camera.lookAt(camLook);
 }
 
 // ============================================================ AUDIO
@@ -868,34 +1120,35 @@ function toast(msg, cls) {
 }
 let lastPred = null, hudTimer = 0;
 function updateHud() {
-  const R = state.robot, sc = computeScore();
+  const R = state.player, sc = computeScore();
   const tm = $('timer');
-  if (S.practice) { tm.textContent = fmtTime(state.t); tm.className = ''; }
-  else { tm.textContent = fmtTime(state.t); tm.className = state.t <= 20 ? 'crit' : state.t <= 60 ? 'warn' : ''; }
+  tm.textContent = fmtTime(state.t);
+  tm.className = S.practice ? '' : state.t <= 20 ? 'crit' : state.t <= 60 ? 'warn' : '';
   $('phaseLab').textContent = state.phase === 'countdown' ? 'PREPARADOS' : state.phase === 'settle' || state.phase === 'done' ? 'FIN' : S.practice ? 'PRÁCTICA' : state.t <= 60 ? 'FLOWERS desbloqueadas' : 'TELEOP';
-  $('scoreRed').textContent = sc.red.total;
-  $('tipLab').textContent = `TIPS ${sc.red.tips}`;
+  $('scoreRed').textContent = sc.red.total; $('tipLab').textContent = `TIPS ${sc.red.tips}`;
+  $('scoreBlue').textContent = sc.blue.total; $('tipLabB').textContent = `TIPS ${sc.blue.tips}`;
   const hb = $('heldBox'); hb.innerHTML = '';
   for (let i = 0; i < MAX_HELD; i++) {
     const b = R.held[i], d = document.createElement('div');
     d.className = 'ball' + (b ? (b.type === 'pollen' ? ' small' : '') : ' empty');
     if (b) d.style.background = CSS_COL[b.color];
-    if (i === 0 && b) d.style.outline = '2px solid #fff', d.style.outlineOffset = '2px';
+    if (i === 0 && b) { d.style.outline = '2px solid #fff'; d.style.outlineOffset = '2px'; }
     hb.appendChild(d);
   }
   $('intakeLab').textContent = R.intake ? 'ON' : 'OFF'; $('intakeLab').style.color = R.intake ? '#4ade80' : '#f87171';
+  $('spdLab').textContent = ms(Math.hypot(R.vx, R.vy)).toFixed(2) + ' m/s';
   const v = launchSpeedIn(state.rpm, S.flyD);
-  $('rpmLab').textContent = state.rpm; $('velLab').textContent = ftps(v).toFixed(1) + ' ft/s';
-  const oc = openingCenter(state.hives.red);
+  $('rpmLab').textContent = state.rpm; $('velLab').textContent = ms(v).toFixed(2) + ' m/s';
+  const oc = openingCenter(state.hives[R.color]);
   $('distLab').textContent = Math.hypot(oc[0] - R.x, oc[1] - R.y).toFixed(0) + ' in';
   const pl = $('predLab');
   if (!lastPred) { pl.textContent = R.held.length ? '–' : 'sin carga'; pl.style.color = '#fff'; }
-  else if (lastPred.res === 'clear' && lastPred.hiveColor === 'red') { pl.textContent = 'Entrada limpia'; pl.style.color = '#4ade80'; }
+  else if (lastPred.res === 'clear' && lastPred.hiveColor === R.color) { pl.textContent = 'Entrada limpia'; pl.style.color = '#4ade80'; }
   else if (lastPred.res === 'clear') { pl.textContent = 'CELL rival'; pl.style.color = '#f87171'; }
   else if (lastPred.res === 'rim') { pl.textContent = 'Borde'; pl.style.color = '#fbbf24'; }
   else { pl.textContent = 'Fallo'; pl.style.color = '#f87171'; }
   $('shotLab').textContent = `${state.stats.shots} / ${state.stats.clear}`;
-  $('resLab').textContent = state.reserve.red;
+  $('resLab').textContent = state.reserve[R.color];
 }
 function drawMinimap() {
   const c = $('minimap'), g = c.getContext('2d'), s = c.width / 160, o = 8 * s;
@@ -914,17 +1167,25 @@ function drawMinimap() {
     g.fillRect(h.x - 10, PIVOT_Y + (s2 > 0 ? 6 : -18), 20, 12);
     if (up) { g.strokeStyle = '#fff'; g.lineWidth = 1; g.beginPath(); g.moveTo(h.x - 10, PIVOT_Y + s2 * 18); g.lineTo(h.x + 10, PIVOT_Y + s2 * 18); g.stroke(); }
   }));
-  state.flowers.forEach(f => { g.fillStyle = '#ff8fb1'; g.beginPath(); g.arc(f.x, f.y, 4, 0, 7); g.fill(); g.fillStyle = '#222'; g.font = '5px sans-serif'; g.fillText(f.stack.length, f.x - 1.5, f.y + 1.8); });
+  state.flowers.forEach(f => {
+    const nec = f.stack.filter(b => b.type === 'nectar'), top = nec.length ? nec[nec.length - 1].color : null;
+    g.fillStyle = top ? CSS_COL[top] : '#ff8fb1'; g.beginPath(); g.arc(f.x, f.y, 4, 0, 7); g.fill();
+    g.fillStyle = top ? '#fff' : '#222'; g.font = '5px sans-serif'; g.fillText(f.stack.length, f.x - 1.5, f.y + 1.8);
+  });
   state.balls.forEach(b => { g.fillStyle = CSS_COL[b.color]; g.globalAlpha = b.z > 6 ? 0.6 : 1; g.beginPath(); g.arc(b.x, b.y, b.r * 1.15, 0, 7); g.fill(); });
   g.globalAlpha = 1;
-  if (state.preview && lastPred) { g.strokeStyle = lastPred.res === 'clear' && lastPred.hiveColor === 'red' ? '#22dd66' : '#ff5a6e'; g.lineWidth = 0.8; g.beginPath(); lastPred.pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); }
-  const R = state.robot; g.save(); g.translate(R.x, R.y); g.rotate(R.h);
-  g.fillStyle = '#d6002a'; g.fillRect(-9, -9, 18, 18); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(9, 0); g.lineTo(1, 5); g.lineTo(1, -5); g.fill(); g.restore();
+  if (state.preview && lastPred) { g.strokeStyle = lastPred.res === 'clear' && lastPred.hiveColor === state.player.color ? '#22dd66' : '#ff5a6e'; g.lineWidth = 0.8; g.beginPath(); lastPred.pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); }
+  state.robots.forEach(R => {
+    g.save(); g.translate(R.x, R.y); g.rotate(R.h);
+    g.fillStyle = R.color === 'red' ? '#d6002a' : '#1f5fd6'; g.fillRect(-9, -9, 18, 18);
+    if (R.isPlayer) { g.strokeStyle = '#ffe14d'; g.lineWidth = 1.6; g.strokeRect(-9, -9, 18, 18); }
+    g.fillStyle = '#fff'; g.beginPath(); g.moveTo(9, 0); g.lineTo(1, 5); g.lineTo(1, -5); g.fill(); g.restore();
+  });
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(255,255,255,.6)'; g.font = `${5 * s}px sans-serif`; g.fillText('PÚBLICO', c.width / 2 - 14 * s, c.height - 1.5 * s);
 }
 
 // ============================================================ BUCLE PRINCIPAL
-let lastT = 0, acc = 0, running = false, paused = false;
+let lastT = 0, acc = 0, running = false, paused = false, lastBeep = 4;
 function startGame() {
   $('setup').classList.add('hidden'); $('game').classList.remove('hidden');
   if (!renderer) initThree(); else onResize();
@@ -935,13 +1196,12 @@ function newMatch() {
   setupMatch();
   state.phase = 'countdown'; state.countdown = 3; state.t = S.practice ? 0 : MATCH_TIME;
   paused = false; $('pauseOv').classList.add('hidden'); $('resultOv').classList.add('hidden');
-  $('toasts').innerHTML = ''; camInit = false; lastBeep = 4;
+  $('toasts').innerHTML = ''; cam.init = false; lastBeep = 4;
 }
 function togglePause() {
-  if (state.phase === 'done' || $('game').classList.contains('hidden')) return;
+  if (!state || state.phase === 'done' || $('game').classList.contains('hidden')) return;
   paused = !paused; $('pauseOv').classList.toggle('hidden', !paused);
 }
-let lastBeep = 4;
 function step(dt) {
   if (state.phase === 'countdown') {
     state.countdown -= dt;
@@ -962,8 +1222,12 @@ function step(dt) {
     if (state.settle <= 0 && !Object.values(state.hives).some(h => h.tipping)) showResults();
   }
   if (state.phase === 'play' || state.phase === 'settle') {
-    const inp = state.phase === 'play' ? readInput() : { fwd: 0, strafe: 0, turn: 0 };
-    updateRobot(dt, inp);
+    const playing = state.phase === 'play';
+    state.robots.forEach(R => {
+      const cmd = !playing ? { vx: 0, vy: 0, turn: 0 } : R.isPlayer ? readInput() : aiControl(R, dt);
+      updateRobot(R, dt, cmd);
+    });
+    robotCollisions();
     updateBalls(dt);
     Object.values(state.hives).forEach(h => updateHive(h, dt));
     state.pendingNectar.forEach(p => p.t -= dt);
@@ -974,59 +1238,68 @@ function step(dt) {
 function unlockEndgame() {
   state.unlocked = true; sfx('chime');
   toast('1:00 – FLOWERS desbloqueadas. Entra todo el NECTAR restante', 'gold');
-  for (let i = 0; i < state.reserve.red; i++) queueNectar('red', 0.8 + i * 0.6);
-  state.reserve.red = 0;
+  ['red', 'blue'].forEach(col => { for (let i = 0; i < state.reserve[col]; i++) queueNectar(col, 0.8 + i * 0.6); state.reserve[col] = 0; });
 }
 function endMatch() {
-  state.phase = 'settle'; state.settle = 2.5; state.robot.disabled = true;
+  state.phase = 'settle'; state.settle = 2.5; state.robots.forEach(R => R.disabled = true);
   sfx('buzzer'); $('bigmsg').textContent = 'FIN';
 }
-function finishEarly() { paused = false; $('pauseOv').classList.add('hidden'); state.robot.disabled = true; state.phase = 'settle'; state.settle = 1.5; $('bigmsg').textContent = 'FIN'; }
+function finishEarly() { paused = false; $('pauseOv').classList.add('hidden'); state.robots.forEach(R => R.disabled = true); state.phase = 'settle'; state.settle = 1.5; $('bigmsg').textContent = 'FIN'; }
 function showResults() {
   state.phase = 'done'; $('bigmsg').textContent = '';
-  const sc = computeScore(), r = sc.red;
+  const sc = computeScore(), r = sc.red, b = sc.blue;
+  const hasBlueBots = state.robots.some(R => R.color === 'blue');
   const rows = [
-    ['HIVE TIPS', r.tips, r.tips * 20],
-    ['Elementos en tu CELL hacia arriba', r.cell, r.cell * 2],
-    ['Bonus NECTAR inferior (FLOWER)', r.bottom / 5, r.bottom],
-    ['Elementos en FLOWERS propias', r.ownedN, r.owned],
-    ['Elementos en tu GARDEN', r.garden, r.garden],
-    ['PARK en LOADING ZONE', r.park ? 'Sí' : 'No', r.park],
+    ['HIVE TIPS (20 c/u)', `${r.tips} → ${r.tips * 20}`, `${b.tips} → ${b.tips * 20}`],
+    ['Elementos en la CELL hacia arriba (2 c/u)', `${r.cell} → ${r.cell * 2}`, `${b.cell} → ${b.cell * 2}`],
+    ['Bonus NECTAR inferior en FLOWER', r.bottom, b.bottom],
+    ['Elementos en FLOWERS propias (2 c/u)', `${r.ownedN} → ${r.owned}`, `${b.ownedN} → ${b.owned}`],
+    ['Elementos en su GARDEN (1 c/u)', r.garden, b.garden],
+    ['PARK en LOADING ZONE (5 c/u)', `${r.parkN} → ${r.park}`, `${b.parkN} → ${b.park}`],
+    ['Faltas del rival', r.foulsFor, b.foulsFor],
   ];
-  $('resTable').innerHTML = '<tr><td><b>Logro</b></td><td class="n"><b>Cant.</b></td><td class="p">Puntos</td></tr>' +
-    rows.map(([a, n, p]) => `<tr><td>${a}</td><td class="n">${n}</td><td class="p">${p}</td></tr>`).join('') +
-    `<tr class="total"><td><b>Total alianza roja</b></td><td></td><td class="p">${r.total}</td></tr>`;
+  $('resTable').innerHTML = '<tr><th>Logro</th><th>Roja</th><th>Azul</th></tr>' +
+    rows.map(([a, x, y]) => `<tr><td>${a}</td><td class="p">${x}</td><td class="b">${y}</td></tr>`).join('') +
+    `<tr class="total"><td><b>Total</b></td><td class="p">${r.total}</td><td class="b">${b.total}</td></tr>`;
+  const win = $('resWin');
+  if (r.total > b.total) { win.textContent = `🏆 Gana la alianza roja (${r.total} – ${b.total})`; win.style.color = '#d6002a'; }
+  else if (r.total < b.total) { win.textContent = `Gana la alianza azul (${b.total} – ${r.total})`; win.style.color = '#1f5fd6'; }
+  else { win.textContent = `Empate (${r.total} – ${b.total})`; win.style.color = '#444'; }
   const acc = state.stats.shots ? Math.round(100 * state.stats.clear / state.stats.shots) : 0;
-  $('resSub').textContent = `${S.practice ? 'Modo práctica · ' + fmtTime(state.t) + ' jugados' : 'TELEOP 2:00'} · ${state.stats.shots} lanzamientos, ${state.stats.clear} entradas limpias (${acc}%)`;
+  const botTxt = state.robots.length > 1 ? ` · Bots: ${state.robots.filter(R => R.isBot).map(R => R.name).join(', ')} (${(BOT_LEVELS[S.botLevel] || BOT_LEVELS.normal).label})` : '';
+  $('resSub').textContent = `${S.practice ? 'Modo práctica · ' + fmtTime(state.t) + ' jugados' : 'TELEOP 2:00'} · Tus lanzamientos: ${state.stats.shots}, entradas limpias: ${state.stats.clear} (${acc}%)${botTxt}`;
   const rp = [
-    ['POLLINATOR 1 RP (≥4 TIPS)', r.tips >= 4],
-    ['POLLINATOR 2 RP (≥7 TIPS)', r.tips >= 7],
-    ['SWARM RP (LEAVE+PARK ≥16, requiere AUTO y alianza)', r.park >= 16],
+    ['WIN 3 RP', r.total > b.total], ['TIE 1 RP', r.total === b.total],
+    ['POLLINATOR 1 RP (≥4 TIPS)', r.tips >= 4], ['POLLINATOR 2 RP (≥7 TIPS)', r.tips >= 7],
+    ['SWARM RP (LEAVE+PARK ≥16, requiere AUTO)', r.park >= 16],
   ];
   $('rpBox').innerHTML = rp.map(([t, on]) => `<span class="${on ? 'on' : ''}">${on ? '✔ ' : ''}${t}</span>`).join('');
-  $('resNote').innerHTML = (state.fouls.red ? `<b style="color:#d6002a">Faltas: ${state.foulLog.join(', ')} → +${state.fouls.red} puntos al rival.</b><br>` : '') +
-    `Puntos del lado azul (sin robots): ${sc.blue.total} (GARDEN azul, NECTAR en su CELL y faltas). Solo se simula el TELEOP con tu robot; los puntos de AUTO (LEAVE, PARK, TIPS) no están incluidos.`;
+  const fl = state.foulLog.red.length ? `<b style="color:#d6002a">Faltas rojas: ${state.foulLog.red.join(', ')}.</b><br>` : '';
+  $('resNote').innerHTML = fl + (hasBlueBots ? '' : 'Sin rivales en la arena: la alianza azul solo suma su GARDEN, el NECTAR de su CELL y tus faltas. ') +
+    'Los RP mostrados son de la alianza roja. Solo se simula el TELEOP; los puntos de AUTO no están incluidos.';
   $('resultOv').classList.remove('hidden'); sfx('chime');
 }
 
 function render() {
-  const R = state.robot, rb = meshes.robot;
-  rb.position.set(R.x, R.y, 0); rb.rotation.z = R.h;
-  rb.userData.roller.rotation.y += R.intake && !R.disabled ? 0.4 : 0;
-  rb.userData.fly.rotation.y += state.rpm / 3000 * 0.6;
+  state.robots.forEach(R => {
+    const rb = R.mesh;
+    rb.position.set(R.x, R.y, 0); rb.rotation.z = R.h;
+    rb.userData.roller.rotation.y += R.intake && !R.disabled ? 0.4 : 0;
+    rb.userData.fly.rotation.y += 0.45;
+    if (rb.userData.marker) rb.userData.marker.visible = cam.mode !== 1 || cam.zoom[1] > 1.4;
+  });
   state.balls.forEach(b => b.mesh.position.set(b.x, b.y, b.z));
   Object.values(state.hives).forEach(h => {
     h.group.rotation.x = h.phi;
     ['A', 'B'].forEach(c => { h.cells[c].rim.material.color.set(!h.tipping && h.up === c ? 0xffffff : 0x666666); });
   });
-  // trayectoria
   const tr = meshes.traj, te = meshes.trajEnd;
-  lastPred = (state.phase === 'play' || state.phase === 'countdown') ? predictShot() : null;
+  lastPred = (state.phase === 'play' || state.phase === 'countdown') ? predictShot(state.player) : null;
   if (state.preview && lastPred) {
     const arr = tr.geometry.attributes.position.array, n = Math.min(lastPred.pts.length, 600);
     for (let i = 0; i < n; i++) { arr[i * 3] = lastPred.pts[i][0]; arr[i * 3 + 1] = lastPred.pts[i][1]; arr[i * 3 + 2] = lastPred.pts[i][2]; }
     tr.geometry.setDrawRange(0, n); tr.geometry.attributes.position.needsUpdate = true;
-    const good = lastPred.res === 'clear' && lastPred.hiveColor === 'red';
+    const good = lastPred.res === 'clear' && lastPred.hiveColor === state.player.color;
     const col = good ? 0x22dd66 : lastPred.res === 'rim' ? 0xffbb22 : 0xff4466;
     tr.material.color.set(col); te.material.color.set(col);
     const e = lastPred.pts[n - 1]; te.position.set(e[0], e[1], e[2]);
@@ -1037,7 +1310,7 @@ function render() {
 
 function loop(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
-  if (!$('game').classList.contains('hidden')) {
+  if (!$('game').classList.contains('hidden') && state) {
     if (!paused && state.phase !== 'done') {
       acc += dt; const h = 1 / 240; let n = 0;
       while (acc >= h && n < 20) { step(h); acc -= h; n++; }
@@ -1060,14 +1333,15 @@ $('btnAgain').onclick = () => newMatch();
 $('btnBack').onclick = backToSetup;
 function backToSetup() {
   paused = false; $('pauseOv').classList.add('hidden'); $('resultOv').classList.add('hidden');
-  state.phase = 'idle'; $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); $('bigmsg').textContent = '';
+  if (state) state.phase = 'idle';
+  $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); $('bigmsg').textContent = '';
   initSetup();
 }
 
 // Gancho de depuración/pruebas (no afecta el juego)
 window.__sim = {
-  get state() { return state; }, S: () => S, keys,
-  advance(sec) { const h = 1 / 240; for (let i = 0; i < sec / h; i++) step(h); render(); updateHud(); drawMinimap(); },
+  get state() { return state; }, S: () => S, keys, cam,
+  advance(sec) { const h = 1 / 240; for (let i = 0; i < sec / h; i++) step(h); updateCamera(1); render(); updateHud(); drawMinimap(); },
   renderMs() { const t = performance.now(); render(); return performance.now() - t; },
 };
 initSetup();

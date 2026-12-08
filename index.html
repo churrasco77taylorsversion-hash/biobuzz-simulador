@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BIOBUZZ – Simulador de Match</title>
-<meta name="claude:search" content="Simulador 3D de un match de robótica BIOBUZZ: configuras los parámetros del lanzador (ángulo, RPM, flywheel, arrastre, variación) y la velocidad del robot, y conduces una caja con ruedas durante 2 minutos. Recoges POLLEN y NECTAR, los lanzas a la HIVE, colocas en FLOWERS y al final ves el puntaje. Parecido a un juego de práctica de FIRST Tech Challenge.">
+<meta name="claude:search" content="Simulador 3D de un match de robótica BIOBUZZ: configuras los parámetros del lanzador (ángulo, RPM, flywheel, arrastre, variación) y la velocidad del robot, y conduces una caja con ruedas durante 2 minutos. Recoges POLLEN y NECTAR, los lanzas a la HIVE y colocas en FLOWERS, solo o contra bots, con varias cámaras y zoom; al final ves el puntaje. Parecido a un juego de práctica de FIRST Tech Challenge.">
 <style>
   :root{
     --red:#d6002a; --red-soft:#fde8ec; --blue:#1f5fd6; --ink:#1b1d22; --muted:#6b7280;
@@ -88,6 +88,20 @@
   .rp{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
   .rp span{padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700;background:#eef0f3;color:#8b8f97}
   .rp span.on{background:#e3f5e8;color:var(--green)}
+  .field select{width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:14px;background:#fff}
+  #scoreBlue{font-size:30px;color:#7aa7ff;font-variant-numeric:tabular-nums;line-height:1.1}
+  #camBar{position:absolute;right:10px;bottom:52px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;z-index:2}
+  #camBar .grp{display:flex;gap:4px;background:rgba(15,17,22,.78);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:4px}
+  #camBar button{border:0;border-radius:7px;background:transparent;color:#dfe3ea;font-size:12.5px;font-weight:600;padding:7px 9px;min-width:34px}
+  #camBar button:hover{background:rgba(255,255,255,.1)}
+  #camBar button.on{background:#d6002a;color:#fff}
+  #camBar .zl{color:#aab;font-size:12px;align-self:center;padding:0 4px;min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+  .res th{font-size:13px;color:var(--muted);text-align:right;padding:4px}
+  .res th:first-child{text-align:left}
+  .res td.b{text-align:right;font-weight:700;color:#1f5fd6;font-variant-numeric:tabular-nums}
+  .res tr.total td.b{color:#1f5fd6}
+  .winner{font-size:18px;font-weight:800;margin:6px 0 10px}
+  @media (max-width:700px){#camBar{bottom:46px}#hudLeft{width:210px;font-size:12px}#minimap{width:150px;height:150px}}
 </style>
 </head>
 <body>
@@ -110,6 +124,19 @@
         <div id="formRobot"></div>
         <h2 style="margin-top:18px">Partida</h2>
         <div id="formGame"></div>
+        <div class="field"><label>Bots en la arena</label>
+          <select id="optBots">
+            <option value="none">Ninguno (solo tú)</option>
+            <option value="partner">Compañero rojo (bot)</option>
+            <option value="rivals">2 rivales azules (bots)</option>
+            <option value="full">Match completo: compañero + 2 rivales</option>
+          </select></div>
+        <div class="field"><label>Nivel de los bots</label>
+          <select id="optLevel">
+            <option value="easy">Fácil</option>
+            <option value="normal">Normal</option>
+            <option value="hard">Difícil</option>
+          </select></div>
         <label class="check"><input type="checkbox" id="optPreview" checked> Mostrar trayectoria prevista (ayuda de puntería)</label>
         <label class="check"><input type="checkbox" id="optPractice"> Modo práctica (sin límite de tiempo)</label>
         <div class="btns">
@@ -139,10 +166,12 @@
             <span><kbd>G</kbd></span><span>Soltar elemento al piso (para el GARDEN)</span>
             <span><kbd>Tab</kbd></span><span>Rotar el orden de los elementos cargados</span>
             <span><kbd>↑</kbd><kbd>↓</kbd></span><span>Subir / bajar RPM en vivo (±100)</span>
-            <span><kbd>C</kbd></span><span>Cambiar cámara (piloto · seguimiento · cenital)</span>
+            <span><kbd>1</kbd>–<kbd>4</kbd> · <kbd>C</kbd></span><span>Cámara: piloto · seguimiento · cenital · público (C las recorre)</span>
+            <span>Rueda · <kbd>+</kbd><kbd>−</kbd></span><span>Zoom de la cámara</span>
+            <span>Arrastrar mouse</span><span>Girar la cámara alrededor (doble clic o <kbd>0</kbd> para restablecer)</span>
             <span><kbd>T</kbd> · <kbd>P</kbd></span><span>Trayectoria prevista · Pausa</span>
           </div>
-          <p class="note">Gamepad: stick izq. mover, stick der. girar, RT/A lanzar, X colocar, B soltar, Y rotar, LB intake, cruceta ↑↓ RPM, Start pausa.</p>
+          <p class="note">Gamepad: stick izq. mover, stick der. girar, RT/A lanzar, X colocar, B soltar, Y rotar, LB intake, cruceta ↑↓ RPM, cruceta ←→ zoom, Back cámara, Start pausa.</p>
         </div>
         <div class="card" style="margin-top:16px">
           <h2>Puntaje (Manual TU12, tabla 10‑2 · TELEOP)</h2>
@@ -154,7 +183,7 @@
             <tr><td>POLLEN/NECTAR en tu GARDEN</td><td>1 c/u</td></tr>
             <tr><td>PARK en tu LOADING ZONE</td><td>5</td></tr>
           </table>
-          <p class="note">Simulación de un solo robot ROJO, sin compañero ni rivales; no incluye AUTO. Cada TIP libera un NECTAR en tu LOADING ZONE y con 1:00 restante entran todos. NECTAR en FLOWERS antes de 1:00 = MAJOR FOUL (G410). Máximo 4 elementos a la vez (G407). La masa necesaria para un TIP no está en el manual: ajústala según tus pruebas.</p>
+          <p class="note">Tú manejas un robot ROJO. Puedes agregar un compañero rojo y 2 rivales azules controlados por la computadora; no incluye AUTO. Cada TIP libera un NECTAR en tu LOADING ZONE y con 1:00 restante entran todos. NECTAR en FLOWERS antes de 1:00 = MAJOR FOUL (G410). Máximo 4 elementos a la vez (G407). La masa necesaria para un TIP no está en el manual: ajústala según tus pruebas.</p>
         </div>
       </div>
     </div>
@@ -166,12 +195,14 @@
   <div id="hudTop" class="hud">
     <div class="pill"><div class="lab">Tiempo</div><div id="timer">2:00</div><div id="phaseLab">TELEOP</div></div>
     <div class="pill"><div class="lab">Alianza roja</div><div id="scoreRed">0</div><div id="tipLab" style="font-size:13px">TIPS 0</div></div>
+    <div class="pill"><div class="lab">Alianza azul</div><div id="scoreBlue">0</div><div id="tipLabB" style="font-size:13px">TIPS 0</div></div>
   </div>
   <div id="hudLeft" class="hud">
     <div class="pill">
       <div class="lab">Carga (máx. 4)</div>
       <div class="held" id="heldBox"></div>
       <div class="kv"><span>Intake</span><b id="intakeLab">ON</b></div>
+      <div class="kv"><span>Velocidad del robot</span><b id="spdLab">0.00 m/s</b></div>
     </div>
     <div class="pill">
       <div class="lab">Lanzador</div>
@@ -186,7 +217,21 @@
   <div id="hudRight" class="hud"><canvas id="minimap" width="440" height="440"></canvas></div>
   <div id="toasts"></div>
   <div id="bigmsg" class="hud"></div>
-  <div id="hudBottom" class="hud">WASD mover · Q/E girar · Espacio lanzar · I intake · R colocar en FLOWER · G soltar · Tab rotar carga · ↑↓ RPM · C cámara · T trayectoria · P pausa</div>
+  <div id="camBar">
+    <div class="grp" id="camModes">
+      <button data-cam="0" title="Piloto (1)">Piloto</button>
+      <button data-cam="1" title="Seguimiento (2)">Seguir</button>
+      <button data-cam="2" title="Cenital (3)">Cenital</button>
+      <button data-cam="3" title="Público (4)">Público</button>
+    </div>
+    <div class="grp">
+      <button id="zoomOut" title="Alejar (−)">−</button>
+      <span class="zl" id="zoomLab">100%</span>
+      <button id="zoomIn" title="Acercar (+)">+</button>
+      <button id="camReset" title="Restablecer vista (0)">⟲</button>
+    </div>
+  </div>
+  <div id="hudBottom" class="hud">WASD mover · Q/E girar · Espacio lanzar · I intake · R colocar · G soltar · Tab rotar carga · ↑↓ RPM · 1‑4/C cámara · rueda zoom · arrastrar girar vista · T trayectoria · P pausa</div>
 
   <div id="pauseOv" class="overlay hidden">
     <div class="modal" style="max-width:380px;text-align:center">
@@ -203,6 +248,7 @@
   <div id="resultOv" class="overlay hidden">
     <div class="modal">
       <h2>Resultado del match</h2>
+      <div class="winner" id="resWin"></div>
       <div class="sub" id="resSub"></div>
       <table class="res" id="resTable"></table>
       <div class="rp" id="rpBox"></div>
