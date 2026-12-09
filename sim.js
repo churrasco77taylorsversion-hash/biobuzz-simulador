@@ -1010,7 +1010,8 @@ function pickCollect(R, saveNectar) {
     if (b.z > 4 || Math.hypot(b.vx, b.vy) > 30 || !canControl(R, b) || claimed.includes(b)) return;
     if (rectOverlapCircle(GARDEN[R.color], b.x, b.y, b.r + (R.cap ? 14 : 2))) return; // no sacar (ni empujar) puntos de su propio GARDEN
     if (!canPick(R, b) || (R.cap && !R.cap.floor)) return;
-    if (LEG_X.some(lx => Math.abs(b.x - lx) < 3 && b.y > LEG_Y0 - 2 && b.y < LEG_Y1 + 2)) return;
+    if (legDist(b.x, b.y) < 7) return; // pegada a una pata del frame
+    if (flowerDist(b.x, b.y) < FLOWER_R + 6) return; // pegada a una FLOWER: inalcanzable sin chocarla
     let s = dist(R, b);
     if (b.type === 'nectar') s -= saveNectar ? 60 : 15;
     if (state.robots.some(o => o !== R && dist(o, b) < 14)) s += 40;
@@ -1075,21 +1076,102 @@ function pickFlower(R) {
 function parkSpot(R) {
   const mates = state.robots.filter(o => o.color === R.color);
   const k = mates.indexOf(R);
-  return R.color === 'red' ? { x: 13, y: k ? 46 : 30, h: null } : { x: 131, y: k ? 98 : 114, h: null };
+  return R.color === 'red' ? { x: 13, y: k ? 55 : 27, h: null } : { x: 131, y: k ? 89 : 117, h: null };
 }
-function navWaypoint(R, gx, gy) { // rodear las patas del frame del HIVE
-  for (const lx of LEG_X) {
-    if ((R.x - lx) * (gx - lx) >= 0) continue;
-    const f = (lx - R.x) / (gx - R.x), cy = R.y + (gy - R.y) * f;
-    if (cy > LEG_Y0 - ROBOT_R - 1 && cy < LEG_Y1 + ROBOT_R + 1) {
-      // ir a la esquina del lado del robot, cruzar por fuera del extremo de la pata y seguir
-      const ey = (cy < PIVOT_Y ? LEG_Y0 - ROBOT_R - 4 : LEG_Y1 + ROBOT_R + 4);
-      const side = R.x < lx ? -1 : 1, off = ROBOT_R + 4;
-      if (Math.abs(R.y - ey) < 5) return { x: lx - side * off, y: ey, via: true };
-      return { x: lx + side * off, y: ey, via: true };
+// ---------- planificador de rutas: A* en una grilla de 2 in con holgura alrededor de obstáculos
+const NAV_G = 2, NAV_N = FIELD / NAV_G + 1, NAV_HARD = 400;
+let navStatic = null;
+function legDist(x, y) { return Math.min(...LEG_X.map(lx => Math.hypot(x - clamp(x, lx - 1.2, lx + 1.2), y - clamp(y, LEG_Y0, LEG_Y1)))); }
+function flowerDist(x, y) { return Math.min(...FLOWERS_DEF.map(f => Math.hypot(x - f.x, y - f.y))); }
+function staticClear(x, y) { // >0: margen libre en pulgadas para el centro del robot
+  return Math.min(legDist(x, y) - (ROBOT_R + 2), flowerDist(x, y) - (ROBOT_R + FLOWER_R - 2 + 1.5), x - ROBOT_HALF - 0.5, FIELD - ROBOT_HALF - 0.5 - x, y - ROBOT_HALF - 0.5, FIELD - ROBOT_HALF - 0.5 - y);
+}
+function buildNavStatic() {
+  navStatic = new Float32Array(NAV_N * NAV_N);
+  for (let j = 0; j < NAV_N; j++) for (let i = 0; i < NAV_N; i++) {
+    const x = i * NAV_G, y = j * NAV_G;
+    const ob = Math.min(legDist(x, y) - (ROBOT_R + 2), flowerDist(x, y) - (ROBOT_R + FLOWER_R - 2 + 1.5));
+    const wall = Math.min(x, FIELD - x, y, FIELD - y) - ROBOT_HALF - 0.5;
+    let c = 0;
+    if (ob < 0 || wall < 0) c = NAV_HARD;
+    else if (ob < 8) c = (8 - ob) * 0.9;           // mantenerse lejos de patas y FLOWERS
+    navStatic[j * NAV_N + i] = c;
+  }
+}
+function robotBlockers(R) { return state.robots.filter(o => o !== R); }
+function navCost(i, j, others) {
+  let c = navStatic[j * NAV_N + i];
+  const x = i * NAV_G, y = j * NAV_G;
+  for (const o of others) {
+    const d = Math.hypot(o.x - x, o.y - y);
+    if (d < ROBOT_R * 2 + 1) c += NAV_HARD * 0.6; else if (d < 34) c += (34 - d) * 0.5;
+  }
+  return c;
+}
+function astar(R, gx, gy) {
+  if (!navStatic) buildNavStatic();
+  const others = robotBlockers(R), N = NAV_N;
+  const ci = v => clamp(Math.round(v / NAV_G), 0, N - 1);
+  const si = ci(R.x), sj = ci(R.y), ti = ci(gx), tj = ci(gy);
+  const start = sj * N + si, goal = tj * N + ti;
+  const g = new Float32Array(N * N).fill(Infinity), from = new Int32Array(N * N).fill(-1), closed = new Uint8Array(N * N);
+  const heap = [];
+  const push = (k, f) => { heap.push([f, k]); let n = heap.length - 1; while (n > 0) { const p = (n - 1) >> 1; if (heap[p][0] <= heap[n][0]) break; [heap[p], heap[n]] = [heap[n], heap[p]]; n = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let n = 0; for (;;) { const l = 2 * n + 1, r = l + 1; let m = n; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === n) break; [heap[m], heap[n]] = [heap[n], heap[m]]; n = m; } } return top; };
+  const hFn = k => { const dx = Math.abs(k % N - ti), dy = Math.abs(((k / N) | 0) - tj); return (Math.max(dx, dy) + 0.414 * Math.min(dx, dy)) * NAV_G; };
+  g[start] = 0; push(start, hFn(start));
+  let n = 0;
+  while (heap.length && n++ < 9000) {
+    const [, k] = pop(); if (closed[k]) continue; closed[k] = 1;
+    if (k === goal) break;
+    const i = k % N, j = (k / N) | 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= N || b >= N) continue;
+      const nk = b * N + a; if (closed[nk]) continue;
+      const step = (di && dj ? 1.414 : 1) * NAV_G;
+      const ng = g[k] + step * (1 + navCost(a, b, others) / 10);
+      if (ng < g[nk]) { g[nk] = ng; from[nk] = k; push(nk, ng + hFn(nk)); }
     }
   }
-  return { x: gx, y: gy };
+  if (from[goal] < 0 && goal !== start) return null;
+  const path = [];
+  for (let k = goal; k >= 0 && k !== start; k = from[k]) path.push({ x: (k % N) * NAV_G, y: ((k / N) | 0) * NAV_G });
+  path.reverse(); path.push({ x: gx, y: gy });
+  return path;
+}
+function segmentClear(R, a, b) { // segmento libre de obstáculos y robots para el centro del robot
+  const L = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(L / 2));
+  const others = robotBlockers(R);
+  const startBad = staticClear(a.x, a.y) < 2.5;
+  for (let k = 1; k <= n; k++) {
+    const x = a.x + (b.x - a.x) * k / n, y = a.y + (b.y - a.y) * k / n;
+    const sc = staticClear(x, y);
+    if (sc < 2.5 && !(startBad && Math.hypot(x - a.x, y - a.y) < 6) && Math.hypot(x - b.x, y - b.y) > 3) return false;
+    if (others.some(o => Math.hypot(o.x - x, o.y - y) < ROBOT_R * 2 + 0.5) && Math.hypot(x - b.x, y - b.y) > 4) return false;
+  }
+  return true;
+}
+function navWaypoint(R, gx, gy) {
+  const N = R.nav || (R.nav = { path: null, gx: 0, gy: 0, t: 0, wp: null, wt: 0, wgx: 0, wgy: 0 });
+  N.wt -= 1 / 240; N.t -= 1 / 240;
+  if (N.wp && N.wt > 0 && Math.hypot(N.wgx - gx, N.wgy - gy) < 1.5) return N.wp;
+  N.wt = 1 / 30; N.wgx = gx; N.wgy = gy;
+  N.wp = navWaypoint2(R, gx, gy, N);
+  return N.wp;
+}
+function navWaypoint2(R, gx, gy, N) {
+  const goal = { x: gx, y: gy };
+  if (segmentClear(R, R, goal)) { N.path = null; return { x: gx, y: gy }; }
+  if (!N.path || N.t <= 0 || Math.hypot(N.gx - gx, N.gy - gy) > 4) {
+    N.path = astar(R, gx, gy); N.gx = gx; N.gy = gy; N.t = 0.35;
+  }
+  const P = N.path; if (!P || !P.length) return { x: gx, y: gy };
+  // tirar puntos ya alcanzados y elegir el más lejano visible (suaviza la ruta)
+  while (P.length > 1 && Math.hypot(P[0].x - R.x, P[0].y - R.y) < 5) P.shift();
+  let pick = P[0];
+  for (let k = Math.min(P.length - 1, 30); k >= 0; k--) if (segmentClear(R, R, P[k])) { pick = P[k]; break; }
+  return pick === P[P.length - 1] ? { x: pick.x, y: pick.y } : { x: pick.x, y: pick.y, via: true };
 }
 function aiControl(R, dt) {
   const A = R.ai, idle = { vx: 0, vy: 0, turn: 0 };
@@ -1115,10 +1197,28 @@ function aiControl(R, dt) {
   let wantH = (gh != null && dGoal < 26) ? gh : (d > 1 ? travelH : R.h);
   if (chasing) wantH = travelH;
   const herr = wrapAng(wantH - R.h);
-  let speed = wp.via ? 1 : clamp(d / 18, 0, 1);
+  let speed = wp.via ? clamp(d / 10, 0.45, 1) : clamp(d / 18, 0, 1);
+  // frenar si hay que girar mucho para seguir la ruta o si hay un robot delante
+  for (const o of state.robots) {
+    if (o === R) continue;
+    const ox = o.x - R.x, oy = o.y - R.y, od = Math.hypot(ox, oy);
+    if (od < 34 && d > 0.01 && (ox * dx + oy * dy) / (od * d) > 0.5) speed = Math.min(speed, clamp((od - ROBOT_R * 2) / 14, 0.15, 1));
+  }
   if (chasing) speed = Math.max(0.35, speed) * (Math.abs(herr) > 0.6 ? 0.35 : 1);
   if (d < 1.2 && !wp.via) speed = 0;
-  const cmd = { vx: d > 0.01 ? dx / d * speed : 0, vy: d > 0.01 ? dy / d * speed : 0, turn: clamp(herr * 2.6, -1, 1) };
+  let cmd = { vx: d > 0.01 ? dx / d * speed : 0, vy: d > 0.01 ? dy / d * speed : 0, turn: clamp(herr * 2.6, -1, 1) };
+  // separarse suavemente de robots muy cercanos
+  for (const o of state.robots) {
+    if (o === R) continue;
+    const ox = R.x - o.x, oy = R.y - o.y, od = Math.hypot(ox, oy);
+    if (od < ROBOT_R * 2 + 5 && od > 0.01 && dGoal > 4) { const k = (ROBOT_R * 2 + 5 - od) / 10; cmd.vx += ox / od * k; cmd.vy += oy / od * k; }
+  }
+  if (R.drive === 'tank' && d > 1.2) { // tank: solo avanza hacia donde mira; girar primero
+    const tErr = wrapAng(travelH - R.h), back = Math.abs(tErr) > Math.PI / 2 && dGoal < 20;
+    const e = back ? wrapAng(tErr - Math.PI) : tErr, sp = speed * Math.max(0, Math.cos(e)) ** 3 * (back ? -1 : 1);
+    const [fx, fy] = robotForward(R);
+    cmd = { vx: fx * sp, vy: fy * sp, turn: dGoal < 8 && gh != null ? clamp(herr * 2.6, -1, 1) : clamp(e * 2.6, -1, 1) };
+  }
   const v = Math.hypot(R.vx, R.vy);
   if (speed > 0.4 && v < 4) { A.stuckT += dt; if (A.stuckT > 1.1) { const a = rand(0, Math.PI * 2); A.escape = { t: 0.6, vx: Math.cos(a), vy: Math.sin(a) }; A.stuckT = 0; A.think = 0; } }
   else A.stuckT = Math.max(0, A.stuckT - dt);
