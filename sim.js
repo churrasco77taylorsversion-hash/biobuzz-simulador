@@ -85,6 +85,7 @@ function loadSettings() {
   const s = {};
   ALLSPEC.forEach(p => s[p.k] = p.d);
   s.preview = true; s.practice = false; s.bots = 'none'; s.botLevel = 'normal'; s.drive = 'mecanum'; s.intakeMode = 'auto'; s.pickTypes = 'both';
+  s.plAlliance = 'red'; s.plShooter = 'yes'; s.plAuto = 'shoot'; s.plFlower = 'yes'; s.plPull = 'yes'; s.plPartner = 'unknown';
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
     // ajustes antiguos en in/s → m/s
@@ -150,7 +151,7 @@ function initSetup() {
   $('optPreview').checked = S.preview; $('optPractice').checked = S.practice;
   $('optPreview').onchange = e => { S.preview = e.target.checked; saveSettings(); refreshSetup(); };
   $('optPractice').onchange = e => { S.practice = e.target.checked; saveSettings(); refreshSetup(); };
-  [['drive', 'drive'], ['intakeMode', 'intakeMode'], ['pickTypes', 'pickTypes'], ['bots', 'bots'], ['level', 'botLevel']].forEach(([name, key]) => {
+  [['drive', 'drive'], ['intakeMode', 'intakeMode'], ['pickTypes', 'pickTypes'], ['plAlliance', 'plAlliance'], ['plShooter', 'plShooter'], ['plAuto', 'plAuto'], ['plFlower', 'plFlower'], ['plPull', 'plPull'], ['plPartner', 'plPartner'], ['bots', 'bots'], ['level', 'botLevel']].forEach(([name, key]) => {
     document.querySelectorAll(`input[name=${name}]`).forEach(r => {
       r.checked = r.value === S[key];
       r.onchange = () => { if (r.checked) { S[key] = r.value; saveSettings(); refreshSetup(); } };
@@ -161,7 +162,10 @@ function initSetup() {
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === b.dataset.tab));
   });
   $('btnDefaults').onclick = () => { try { localStorage.removeItem(STORE_KEY); } catch (e) {} S = loadSettings(); initSetup(); };
-  $('btnStart').onclick = startGame;
+  $('btnStart').onclick = () => { matchStart = null; startGame(); };
+  $('btnGoPlan').onclick = () => $('planner').scrollIntoView({ behavior: 'smooth' });
+  $('btnGoMatch').onclick = () => $('match').scrollIntoView({ behavior: 'smooth' });
+  $('btnTryPlan').onclick = () => { if (plan) matchStart = plan.start; startGame(); };
   $('btnTheme').onclick = () => setTheme(theme() === 'light' ? 'dark' : 'light');
   $('btnLang').onclick = () => { I18N.lang = I18N.lang === 'en' ? 'es' : 'en'; initSetup(); };
   refreshSetup();
@@ -234,6 +238,7 @@ function refreshSetup() {
   $('intakeHint').textContent = tr('hintIntake')[S.intakeMode];
   $('pickHint').textContent = tr('hintPick')[S.pickTypes];
   renderKeys();
+  schedulePlan();
   const cs = getComputedStyle(document.documentElement), cv = n => cs.getPropertyValue(n).trim();
   const cGrid = cv('--chart-grid') || '#26305a', cText = cv('--chart-text') || '#9aa6c8', cCell = cv('--chart-cell') || '#4ade80';
   const c = $('chart'), g = c.getContext('2d'), W = c.width, H = c.height;
@@ -477,7 +482,8 @@ function makeRobot(color, x, y, h, opts) {
   return R;
 }
 function freshState() {
-  const robots = [makeRobot('red', 9.6, 64, 0, { player: true, name: tr('you') })];
+  const ms0 = matchStart || { x: 9.6, y: 64, h: 0 };
+  const robots = [makeRobot('red', ms0.x, ms0.y, ms0.h, { player: true, name: tr('you') })];
   if (S.bots === 'partner' || S.bots === 'full') robots.push(makeRobot('red', 9.6, 112, 0, { name: tr('partner') }));
   if (S.bots === 'rivals' || S.bots === 'full') {
     robots.push(makeRobot('blue', 134.4, 80, Math.PI, { name: tr('rival', { n: 1 }) }));
@@ -890,12 +896,12 @@ function predictShot(R) {
 
 // Puntos de tiro para los bots: posiciones desde donde el tiro entra limpio, incluso con pequeños errores
 const spotCache = {};
-function getSpots(color, up) {
-  const key = color + up + S.cd;
+function getSpots(color, up, L = BOT_LAUNCH) {
+  const key = color + up + S.cd + '|' + [L.launchHeight, L.launchAngle, L.flyD, L.rpm].join(',');
   if (spotCache[key]) return spotCache[key];
   const fake = { color, x: color === 'red' ? 60 : 84, phi: up === 'A' ? HIVE_TILT : -HIVE_TILT, up, tipping: null };
   const oc = openingCenter(fake), spots = [];
-  const v0 = launchSpeedIn(BOT_LAUNCH.rpm, BOT_LAUNCH.flyD), pit = BOT_LAUNCH.launchAngle * Math.PI / 180;
+  const v0 = launchSpeedIn(L.rpm, L.flyD), pit = L.launchAngle * Math.PI / 180;
   const tests = [[0, 0], [1.4, 0], [-1.4, 0], [0, 0.025], [0, -0.025]];
   for (let x = 12; x <= 132; x += 4) for (let y = 12; y <= 132; y += 4) {
     if (LEG_X.some(lx => Math.abs(x - lx) < 13 && y > LEG_Y0 - 12 && y < LEG_Y1 + 12)) continue;
@@ -905,7 +911,7 @@ function getSpots(color, up) {
     let ok = true;
     for (const [da, dv] of tests) {
       const yaw = h + da * Math.PI / 180, v = v0 * (1 + dv);
-      const r = simShot('pollen', ox, oy, BOT_LAUNCH.launchHeight, v * Math.cos(pit) * Math.cos(yaw), v * Math.cos(pit) * Math.sin(yaw), v * Math.sin(pit), [fake], 1 / 150, false);
+      const r = simShot('pollen', ox, oy, L.launchHeight, v * Math.cos(pit) * Math.cos(yaw), v * Math.cos(pit) * Math.sin(yaw), v * Math.sin(pit), [fake], 1 / 150, false);
       if (r.res !== 'clear') { ok = false; break; }
     }
     if (ok) spots.push({ x, y, h, d });
@@ -1111,6 +1117,327 @@ function robotInZone(R, z) { // SAT entre el cuadrado rotado del robot y el rect
     return Math.max(...p1) >= Math.min(...p2) && Math.max(...p2) >= Math.min(...p1);
   });
 }
+
+// ============================================================ PLANIFICADOR DE ESTRATEGIA
+// Todo se calcula en el marco de la alianza ROJA y se rota 180° para la azul (el campo es simétrico).
+const PL_LZ = { x: 14, y: 36.5 };                 // punto de PARK dentro de la LOADING ZONE roja
+const PL_GARDEN = { x: 12, y: 133 };              // donde soltar en el GARDEN rojo
+const PL_FLOWERS = [                              // FLOWERS del lado rojo y su punto de trabajo
+  { key: 'flRear', x: 48, y: 4, spot: { x: 48, y: 20.5 } },
+  { key: 'flSide', x: 4, y: 96, spot: { x: 20.5, y: 96 } },
+];
+const PL_FLOOR = [{ x: 42, y: 102 }, { x: 42, y: 42 }]; // piezas sueltas tras cada TIP y tiros fallados
+const SWAP_BLUE = { wallRear: 'wallAudience', wallAudience: 'wallRear', flRear: 'flAud', flSide: 'flSideB', sideAud: 'sideRear', sideRear: 'sideAud' };
+const rot180 = p => ({ x: 144 - p.x, y: 144 - p.y });
+const plDist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function plLaunch() { return { launchHeight: S.launchHeight, launchAngle: S.launchAngle, flyD: S.flyD, rpm: S.rpm, aimOffset: 0 }; }
+function startCandidates() {
+  const c = [];
+  for (let y = 9.5; y <= 134.5; y += 2) c.push({ x: 9.5, y, h: 0, wall: 'wallAlliance' });
+  for (let x = 11.5; x <= 62.5; x += 2) {
+    c.push({ x, y: 9.5, h: Math.PI / 2, wall: 'wallRear' });
+    c.push({ x, y: 134.5, h: -Math.PI / 2, wall: 'wallAudience' });
+  }
+  // G304: fuera de la LOADING ZONE y sin tocar una FLOWER
+  return c.filter(p => !(p.x - 9 < 11 && p.y + 9 > 25 && p.y - 9 < 48) && FLOWERS_DEF.every(f => Math.hypot(f.x - p.x, f.y - p.y) > 15));
+}
+function spotAccuracy(spot, up, L, n) {
+  const fake = { color: 'red', x: 60, phi: up === 'A' ? HIVE_TILT : -HIVE_TILT, up, tipping: null };
+  const v0 = launchSpeedIn(L.rpm, L.flyD);
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const v = v0 * (1 + gauss() * S.velSD / 100), pit = (L.launchAngle + gauss() * S.angSD) * Math.PI / 180;
+    const yaw = spot.h + gauss() * S.aimSD * Math.PI / 180;
+    const ox = spot.x - Math.cos(spot.h), oy = spot.y - Math.sin(spot.h);
+    const r = simShot('pollen', ox, oy, L.launchHeight, v * Math.cos(pit) * Math.cos(yaw), v * Math.cos(pit) * Math.sin(yaw), v * Math.sin(pit), [fake], 1 / 150, false);
+    if (r.res === 'clear') k++;
+  }
+  return k / n;
+}
+
+function buildPlan() {
+  const blue = S.plAlliance === 'blue';
+  const shooter = S.plShooter === 'yes';
+  const auto = shooter ? S.plAuto : (S.plAuto === 'shoot' ? 'park' : S.plAuto);
+  const flower = S.plFlower === 'yes', pull = S.plPull === 'yes';
+  const floorIntake = S.intakeMode !== 'none', pick = S.pickTypes;
+  const canPollen = pick !== 'nectar', canNectar = pick !== 'pollen';
+  const v = S.maxSpeedMs * IN_PER_M, a = S.accelMs * IN_PER_M;
+  const travel = d => d / (v * 0.8) + v / a;           // ida con aceleración y giros
+  const g = S.intakeTime, f = S.fireDelay, pT = S.placeTime;
+  const P = { blue, shooter, auto, warn: [], sections: {}, map: {} };
+  const N = (k, vars) => tr(blue && SWAP_BLUE[k] ? SWAP_BLUE[k] : k, vars);
+
+  // ---------- fuentes de piezas disponibles para este robot
+  const sources = [];
+  if (pull && canPollen) PL_FLOWERS.forEach(fl => sources.push({ kind: 'flower', key: fl.key, near: fl.spot, n: 4 }));
+  if (floorIntake) PL_FLOOR.forEach(q => sources.push({ kind: 'floor', near: q, n: Infinity }));
+  const nearestSrc = p => sources.reduce((b, s) => (!b || plDist(p, s.near) < plDist(p, b.near) ? s : b), null);
+
+  // ---------- puntos de tiro ① (CELL inicial hacia arriba) y ② (tras el TIP)
+  let s1 = null, s2 = null, acc1 = 0, acc2 = 0, ownSide = true;
+  if (shooter) {
+    const L = plLaunch();
+    let A = getSpots('red', 'A', L), B = getSpots('red', 'B', L);
+    const own = list => list.filter(p => p.x <= 63);
+    if (own(A).length && own(B).length) { A = own(A); B = own(B); } else ownSide = false;
+    let best = null;
+    A.forEach(p => B.forEach(q => {
+      const sp = nearestSrc({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+      const c = plDist(p, q) + (sp ? 0.4 * (plDist(p, sp.near) + plDist(q, sp.near)) : 0) + 0.25 * (Math.abs(p.d - 45) + Math.abs(q.d - 45));
+      if (!best || c < best.c) best = { c, p, q };
+    }));
+    if (best) { s1 = best.p; s2 = best.q; acc1 = spotAccuracy(s1, 'A', L, 120); acc2 = spotAccuracy(s2, 'B', L, 120); }
+  }
+  const acc = s1 ? (acc1 + acc2) / 2 : 0;
+  P.map.s1 = s1; P.map.s2 = s2;
+
+  // ---------- posición inicial
+  const cands = startCandidates();
+  const focus = shooter && s1 && auto === 'shoot' ? s1 : auto !== 'none' ? PL_LZ : (s1 || (sources[0] && sources[0].near) || PL_GARDEN);
+  const start = cands.reduce((b, c) => (!b || plDist(c, focus) < plDist(b, focus) ? c : b), null);
+  const partnerFocus = S.plPartner === 'shooter' && s1 ? { x: s1.x, y: 144 - s1.y } : (auto !== 'none' ? PL_LZ : PL_GARDEN);
+  const pStart = cands.filter(c => plDist(c, start) >= 30).reduce((b, c) => (!b || plDist(c, partnerFocus) < plDist(b, partnerFocus) ? c : b), null);
+  P.map.start = start; P.map.pStart = pStart; P.start = start;
+
+  // ---------- AUTO
+  let autoPts = 0, autoTipP = 0, autoExtra = 0, autoT = 0, autoParks = false, useS2 = false;
+  const secA = [];
+  if (auto === 'none') secA.push(tr('aNone'));
+  else if (auto === 'park' || !s1) {
+    autoT = travel(plDist(start, PL_LZ)) + 0.5;
+    autoParks = autoT <= 30; autoPts = 3 + (autoParks ? 5 : 0);
+    if (S.plAuto === 'shoot' && !shooter) secA.push(tr('aNoShooter'));
+    secA.push(tr('aPark1', { s: autoT.toFixed(0) }));
+    P.map.auto = [start, PL_LZ];
+  } else {
+    const shotsTip = Math.min(4, Math.max(1, Math.ceil(1 / Math.max(acc1, 0.05))));
+    const tA = travel(plDist(start, s1)) + 1 + shotsTip * f + 0.8;
+    const withS2 = tA + travel(plDist(s1, s2)) + 1 + (4 - shotsTip) * f + travel(plDist(s2, PL_LZ));
+    const noS2 = tA + travel(plDist(s1, PL_LZ));
+    useS2 = shotsTip < 4 && withS2 <= 28;
+    autoT = useS2 ? withS2 : noS2;
+    autoTipP = 1 - Math.pow(1 - acc1, shotsTip === 4 ? 4 : shotsTip + 1);
+    autoExtra = useS2 ? (4 - shotsTip) * acc2 : 0;
+    autoParks = autoT <= 30;
+    autoPts = 3 + (autoParks ? 5 : 0) + 20 * autoTipP;
+    secA.push(tr('aShoot1', { d: s1.d.toFixed(0) }));
+    secA.push(tr('aChance', { p: Math.round(acc1 * 100), q: Math.round(autoTipP * 100) }));
+    if (useS2) secA.push(tr('aShoot2'));
+    secA.push(autoParks ? tr('aShoot3', { s: autoT.toFixed(0) }) : tr('aTooLong', { s: autoT.toFixed(0) }));
+    P.map.auto = useS2 ? [start, s1, s2, PL_LZ] : [start, s1, PL_LZ];
+  }
+  if (auto !== 'none') secA.push(tr('aSide'));
+  P.sections.auto = secA;
+
+  // ---------- final (último minuto): FLOWER + PARK
+  const target = PL_FLOWERS.reduce((b, fl) => (!b || plDist(fl.spot, PL_LZ) < plDist(b.spot, PL_LZ) ? fl : b), null);
+  const workPt = s1 || (sources[0] && sources[0].near) || PL_GARDEN;
+  let flowerPts = 0, E = travel(plDist(workPt, PL_LZ)) + 1, elems = 0;
+  const secE = [];
+  if (flower && canNectar) {
+    const nN = pick === 'nectar' ? 2 : 1; elems = pick === 'both' ? 4 : 2;
+    flowerPts = 5 + 2 * elems;
+    E = travel(plDist(workPt, PL_LZ)) + nN * g + 2 + travel(plDist(PL_LZ, target.spot)) + elems * pT + travel(plDist(target.spot, PL_LZ)) + 1;
+    secE.push(tr('eFlower', { k: tr(nN === 1 ? 'eOneNectar' : 'eTwoNectar'), flower: N(target.key) }));
+    secE.push(tr(pick === 'both' ? 'eFlowerScoreBoth' : 'eFlowerScore', { p: flowerPts }));
+    secE.push(tr('eSteal'));
+    P.map.end = [workPt, PL_LZ, target.spot, PL_LZ];
+  } else if (flower && !canNectar) {
+    secE.push(tr('eNoNectar'));
+    P.map.end = [workPt, PL_LZ];
+  } else {
+    secE.push(tr('eNoFlower'));
+    P.map.end = [workPt, PL_LZ];
+  }
+  secE.push(tr('ePark', { s: travel(plDist(workPt, PL_LZ)).toFixed(0) }));
+  secE.push(tr('eNoG410'));
+  P.sections.end = secE;
+  P.map.flower = flower && canNectar ? target : null;
+
+  // ---------- TELEOP
+  const secT = [];
+  let telePts = 0, tips = 0, ballsIn = 0, mass = autoTipP > 0.5 ? autoExtra * 25 : 135, gardenPts = 0, cycles = 0, cyc = 0;
+  let budget = 120 - E - 4;
+  const left = sources.map(s => ({ ...s }));
+  const nextSrc = from => left.filter(s => s.n > 0).reduce((b, s) => (!b || plDist(from, s.near) < plDist(from, b.near) ? s : b), null);
+  if (shooter && s1) {
+    const mid = { x: (s1.x + s2.x) / 2, y: (s1.y + s2.y) / 2 };
+    const addShots = (n, p) => { for (let i = 0; i < n; i++) { ballsIn += p; mass += 25 * p; if (mass >= S.tipMass) { tips++; mass = 0; } } };
+    if (auto !== 'shoot' && canPollen) { const t0 = travel(plDist(start, s1)) + 4 * f + 1; budget -= t0; addShots(4, acc1); cycles++; }
+    const times = [];
+    if (canPollen) {
+      for (let guard = 0; guard < 40; guard++) {
+        const src = nextSrc(mid); if (!src) break;
+        const spacing = src.kind === 'floor' ? 14 / (v * 0.8) : 0.15;
+        const t = 2 * travel(plDist(mid, src.near)) + 4 * (g + spacing) + 4 * f + 2;
+        if (t > budget) break;
+        budget -= t; src.n -= 4; times.push(t); addShots(4, acc); cycles++;
+      }
+    } else if (floorIntake) { // solo NECTAR: llega 1 por cada TIP de la alianza por la LOADING ZONE
+      const t = 2 * travel(plDist(mid, PL_LZ)) + 2 * g + 2 * f + 2; const n = Math.min(3, Math.floor(budget / t));
+      for (let i = 0; i < n; i++) { addShots(2, acc); times.push(t); cycles++; }
+    }
+    cyc = times.length ? times.reduce((x, y) => x + y, 0) / times.length : 0;
+    const leftover = Math.round(mass / 25);
+    telePts = tips * 20 + leftover * 2;
+    const first = left.find(s => s.kind === 'flower');
+    secT.push(tr('tLoop', { src: first ? N(first.key) : tr('srcFloor') }));
+    if (times.length) secT.push(tr('tCycle', { s: cyc.toFixed(0), c: cycles, tips, n: ballsIn.toFixed(0) }));
+    secT.push(tr('tTipMath', { n: Math.ceil(S.tipMass / 25) }));
+    if (!ownSide) secT.push(tr('tNoSpotsOwn'));
+    if (sources.some(s => s.kind === 'flower')) secT.push(tr('tSourceFlower'));
+    if (floorIntake) secT.push(tr('tSourceFloor')); else secT.push(tr('tNoIntake', { n: 4 + (pull ? 8 : 0) }));
+    if (!canPollen) secT.push(tr('tNoPick'));
+    if (floorIntake && canPollen) secT.push(tr('tGardenCost'));
+    P.map.loop = first ? [s1, first.near, s2] : [s1, PL_FLOOR[0], s2];
+  } else if (shooter) {
+    secT.push(tr('tNoSpots'));
+  } else {
+    if (!sources.length) secT.push(tr('nNoIntake'));
+    else {
+      const times = [];
+      let carried = 0;
+      for (let guard = 0; guard < 30; guard++) {
+        const src = nextSrc(PL_GARDEN); if (!src || carried >= 20) break;
+        const spacing = src.kind === 'floor' ? 14 / (v * 0.8) : 0.15;
+        const t = 2 * travel(plDist(PL_GARDEN, src.near)) + 4 * (g + spacing) + 4 * 0.3 + 2;
+        if (t > budget) break;
+        budget -= t; src.n -= 4; carried += 4; times.push(t);
+      }
+      gardenPts = carried; telePts = gardenPts; cycles = times.length;
+      cyc = times.length ? times.reduce((x, y) => x + y, 0) / times.length : 0;
+      secT.push(tr('nGarden'));
+      if (times.length) secT.push(tr('nCycle', { s: cyc.toFixed(0), pts: gardenPts }));
+      if (S.plPartner !== 'none') secT.push(tr('nFeed'));
+      secT.push(tr('nDefense'));
+      const src0 = sources[0];
+      P.map.loop = [PL_GARDEN, (src0 && src0.near) || PL_FLOOR[0], PL_GARDEN];
+    }
+  }
+  P.sections.teleop = secT;
+  telePts += 5 + flowerPts; // PARK + FLOWER
+
+  // ---------- posición inicial (texto)
+  P.sections.start = [
+    tr('stStart', { wall: N(start.wall) }),
+    tr('stWhy_' + (shooter && s1 && auto === 'shoot' ? 'shoot' : auto !== 'none' ? 'park' : 'none')),
+    tr('stReq'),
+  ];
+  if (pStart) P.sections.start.push(tr('stPartner'));
+
+  // ---------- alianza
+  const secAl = [];
+  const myTips = tips + (autoTipP > 0.5 ? 1 : 0);
+  let allyTips = myTips;
+  if (S.plPartner === 'shooter') allyTips += shooter ? Math.max(1, Math.round(myTips * 0.8)) : 3 + 1;
+  if (shooter && S.plPartner === 'shooter') {
+    const mineFl = (sources.find(x => x.kind === 'flower') || { key: PL_FLOWERS[0].key }).key;
+    const theirsFl = PL_FLOWERS.find(x => x.key !== mineFl).key;
+    secAl.push(tr('alSS', { mine: N(mineFl), theirs: N(theirsFl) }));
+  }
+  else if (shooter && S.plPartner === 'none') secAl.push(tr('alSN'));
+  else if (!shooter && S.plPartner === 'shooter') secAl.push(tr('alNS'));
+  else if (!shooter && S.plPartner === 'none') secAl.push(tr('alNN'));
+  else secAl.push(tr('alU'));
+  secAl.push(tr('alSwarm'));
+  if (S.plPartner !== 'unknown' || shooter) secAl.push(tr('alPoll', { t: allyTips, rp: tr(allyTips >= 7 ? 'rpBoth' : allyTips >= 4 ? 'rpOne' : 'rpNone') }));
+  P.sections.alliance = secAl;
+  P.sections.rules = [tr('rG417'), tr('rG418'), tr('rG408')];
+
+  // ---------- rol y puntaje
+  P.role = shooter ? (S.plPartner === 'shooter' ? 'co' : 'scorer') : (S.plPartner === 'shooter' ? 'feeder' : flower ? 'flower' : 'support');
+  P.autoPts = Math.round(autoPts); P.telePts = Math.round(telePts); P.total = P.autoPts + P.telePts;
+  P.allyTips = allyTips; P.swarmMine = (auto !== 'none' ? 3 + (autoParks ? 5 : 0) : 0) + 5;
+  P.acc = acc; P.useS2 = useS2;
+  // rotar para la alianza azul
+  if (blue) {
+    const R = p => (p ? { ...p, ...rot180(p) } : p);
+    ['s1', 's2', 'start', 'pStart'].forEach(k => { P.map[k] = R(P.map[k]); });
+    ['auto', 'loop', 'end'].forEach(k => { if (P.map[k]) P.map[k] = P.map[k].map(R); });
+    if (P.map.flower) P.map.flower = { ...P.map.flower, ...rot180(P.map.flower) };
+  }
+  return P;
+}
+
+let plan = null, planTimer = 0;
+function schedulePlan() { clearTimeout(planTimer); planTimer = setTimeout(renderPlan, 120); }
+function renderPlan() {
+  if (!$('plSections')) return;
+  plan = buildPlan();
+  $('plRole').textContent = tr('role_' + plan.role);
+  $('plRoleSub').textContent = tr('role_' + plan.role + '_sub');
+  $('plScore').innerHTML = `<div class="pts">≈ ${plan.total}</div><div class="ptsl">${tr('estSub', { a: plan.autoPts, t: plan.telePts })}</div>`;
+  const rp = [
+    [tr('rpSwarmShort'), plan.swarmMine >= 8],
+    ['POLLINATOR 1', plan.allyTips >= 4], ['POLLINATOR 2', plan.allyTips >= 7],
+  ];
+  $('plRp').innerHTML = rp.map(([l, on]) => `<span class="${on ? 'on' : ''}">${on ? '✔ ' : ''}${l}</span>`).join('');
+  const order = [['start', 'secStart', '★'], ['auto', 'secAuto', 'A'], ['teleop', 'secTeleop', 'T'], ['end', 'secEnd', 'E'], ['alliance', 'secAlliance', '⚑'], ['rules', 'secRules', '!']];
+  $('plSections').innerHTML = order.map(([k, t, b]) => `<div class="psec"><h3><span class="badge">${b}</span>${tr(t)}</h3><ul>${plan.sections[k].map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('');
+  $('plSum').textContent = tr('plRobotSum', { drive: S.drive === 'tank' ? 'Tank' : 'Mecanum', speed: S.maxSpeedMs.toFixed(2), intake: tr('chipIntake')[S.intakeMode], pick: tr('pick_' + S.pickTypes) });
+  $('plShooterHint').textContent = tr('plShooterHint')[S.plShooter];
+  $('planLegend').innerHTML = [['lgStart', '#ffe14d', 'sq'], ['lgSpot', '#f28a2e', ''], ['lgAuto', '#a855f7', 'ln'], ['lgTele', '#f97316', 'ln'], ['lgEnd', '#22c55e', 'ln'], ['lgSrc', '#eab308', 'dm']]
+    .map(([k, c, t]) => `<span><i class="dot ${t}" style="background:${c}"></i>${tr(k)}</span>`).join('');
+  drawPlanMap();
+}
+function drawPlanMap() {
+  const c = $('planMap'); if (!c || !plan) return;
+  const g = c.getContext('2d'), M = plan.map, s = c.width / 152, o = 4 * s;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+  g.setTransform(s, 0, 0, s, o, o);
+  g.fillStyle = '#5f636b'; g.fillRect(0, 0, 144, 144);
+  g.strokeStyle = 'rgba(255,255,255,.09)'; g.lineWidth = 0.4;
+  for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(i * 24, 0); g.lineTo(i * 24, 144); g.moveTo(0, i * 24); g.lineTo(144, i * 24); g.stroke(); }
+  // mitad propia
+  g.fillStyle = plan.blue ? 'rgba(42,106,232,.10)' : 'rgba(224,16,58,.10)'; g.fillRect(plan.blue ? 72 : 0, 0, 72, 144);
+  const zr = (z, col) => { g.fillStyle = col; g.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0); };
+  zr(ZONES.loadRed, 'rgba(224,16,58,.5)'); zr(ZONES.loadBlue, 'rgba(42,106,232,.5)');
+  zr({ x0: 0, x1: 23, y0: 141, y1: 144 }, '#e0103a'); zr({ x0: 121, x1: 144, y0: 0, y1: 3 }, '#2a6ae8');
+  g.fillStyle = '#a3aab4'; LEG_X.forEach(x => g.fillRect(x - 1, LEG_Y0, 2, LEG_Y1 - LEG_Y0));
+  g.fillStyle = 'rgba(224,16,58,.6)'; g.fillRect(50, 60, 20, 24); g.fillStyle = 'rgba(42,106,232,.6)'; g.fillRect(74, 60, 20, 24);
+  FLOWERS_DEF.forEach(f => { g.fillStyle = '#ff8fb1'; g.beginPath(); g.arc(f.x, f.y, 4, 0, 7); g.fill(); });
+  if (M.flower) { g.strokeStyle = '#22c55e'; g.lineWidth = 1.2; g.beginPath(); g.arc(M.flower.x, M.flower.y, 6.5, 0, 7); g.stroke(); }
+  const path = (pts, col, dash, w) => {
+    if (!pts || pts.length < 2) return;
+    g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash); g.lineJoin = 'round'; g.lineCap = 'round';
+    g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke(); g.setLineDash([]);
+    for (let i = 1; i < pts.length; i++) { // flechas
+      const p0 = pts[i - 1], p1 = pts[i], ang = Math.atan2(p1.y - p0.y, p1.x - p0.x), L = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      if (L < 6) continue;
+      const mx = p0.x + (p1.x - p0.x) * 0.55, my = p0.y + (p1.y - p0.y) * 0.55;
+      g.fillStyle = col; g.beginPath(); g.moveTo(mx + Math.cos(ang) * 3, my + Math.sin(ang) * 3);
+      g.lineTo(mx + Math.cos(ang + 2.5) * 2.6, my + Math.sin(ang + 2.5) * 2.6); g.lineTo(mx + Math.cos(ang - 2.5) * 2.6, my + Math.sin(ang - 2.5) * 2.6); g.fill();
+    }
+  };
+  path(M.end, '#22c55e', [1.6, 1.8], 1.3);
+  path(M.loop, '#f97316', [], 1.6);
+  path(M.auto, '#a855f7', [3, 2], 1.6);
+  const srcPts = (M.loop || []).slice(1, -1);
+  srcPts.forEach(p => { g.fillStyle = '#eab308'; g.save(); g.translate(p.x, p.y); g.rotate(Math.PI / 4); g.fillRect(-2.6, -2.6, 5.2, 5.2); g.restore(); });
+  const spot = (p, label) => {
+    if (!p) return;
+    g.fillStyle = '#f28a2e'; g.strokeStyle = '#2a1300'; g.lineWidth = 0.6; g.beginPath(); g.arc(p.x, p.y, 4.4, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = '#2a1300'; g.font = 'bold 5.5px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, p.x, p.y + 0.3);
+  };
+  spot(M.s1, '1'); spot(M.s2, '2');
+  const robot = (p, mine) => {
+    if (!p) return;
+    g.save(); g.translate(p.x, p.y); g.rotate(p.h + (plan.blue ? Math.PI : 0));
+    g.fillStyle = mine ? (plan.blue ? '#1f5fd6' : '#d6002a') : 'rgba(255,255,255,.12)';
+    g.strokeStyle = mine ? '#ffe14d' : '#fff'; g.lineWidth = mine ? 1.4 : 0.9; g.setLineDash(mine ? [] : [2, 1.4]);
+    g.fillRect(-9, -9, 18, 18); g.strokeRect(-9, -9, 18, 18); g.setLineDash([]);
+    g.fillStyle = mine ? '#fff' : 'rgba(255,255,255,.7)'; g.beginPath(); g.moveTo(8, 0); g.lineTo(1, 4.5); g.lineTo(1, -4.5); g.fill();
+    g.restore();
+    g.fillStyle = mine ? '#ffe14d' : '#fff'; g.font = 'bold 6px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(mine ? '★' : '②', p.x, p.y - 12.5);
+  };
+  robot(M.pStart, false); robot(M.start, true);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(255,255,255,.8)'; g.font = `${4.5 * s}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.fillText(tr('audience'), c.width / 2, c.height - 0.8 * s); g.textAlign = 'left';
+}
+let matchStart = null; // posición inicial del plan para la partida de prueba (marco rojo)
 
 // ============================================================ ENTRADA
 const keys = {};

@@ -124,6 +124,41 @@
   .pts td:last-child{text-align:right;font-family:var(--px);font-size:17px;color:var(--orange-dk);white-space:nowrap;padding-left:10px}
   [data-theme=dark] .pts td:last-child{color:var(--orange)}
 
+  .sectionTitle{font-family:var(--px);font-weight:700;font-size:clamp(24px,3vw,32px);color:var(--ink);margin:36px 0 14px}
+  .planner{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:18px;align-items:start}
+  @media (max-width:980px){.planner{grid-template-columns:minmax(0,1fr)}}
+  .pform .seg{margin-bottom:12px}
+  .pform .seg span{min-height:40px;font-size:13.5px}
+  .hint.sm{min-height:3em;margin-top:-6px}
+  .plsum{font-size:12.5px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px;margin-top:4px;line-height:1.5}
+  .plsum b{display:block;color:var(--ink);font-weight:600}
+  .phead{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap}
+  .kicker{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .role{font-family:var(--px);font-size:clamp(26px,3vw,34px);color:var(--orange-dk);line-height:1.1;margin:2px 0 4px}
+  [data-theme=dark] .role{color:var(--orange)}
+  .roleSub{color:var(--muted);font-size:14px;max-width:52ch}
+  .score{text-align:right;min-width:150px}
+  .score .pts{font-family:var(--px);font-size:42px;line-height:1;color:var(--ink)}
+  .score .ptsl{font-size:12.5px;color:var(--muted);margin-top:4px}
+  .prp{margin:12px 0 4px}
+  .pgrid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:20px;align-items:start;margin-top:12px}
+  @media (max-width:760px){.pgrid{grid-template-columns:minmax(0,1fr)}}
+  .pmap{position:sticky;top:12px}
+  #planMap{width:100%;height:auto;display:block;border-radius:8px;border:2px solid var(--line)}
+  .slegend .dot.sq{border-radius:2px;outline:2px solid #ffe14d;outline-offset:-1px}
+  .slegend .dot.ln{height:4px;width:16px;border-radius:2px;vertical-align:2px}
+  .slegend .dot.dm{transform:rotate(45deg);border-radius:1px}
+  .psec{margin-bottom:14px}
+  .psec h3{font-family:var(--px);font-weight:500;font-size:19px;margin:0 0 6px;display:flex;align-items:center;gap:8px;color:var(--ink)}
+  .psec .badge{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;background:var(--orange);color:var(--on-orange);font-family:var(--px);font-size:15px}
+  .psec ul{margin:0;padding-left:20px;font-size:14px;line-height:1.5}
+  .psec li{margin-bottom:5px}
+  .pfoot{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px;border-top:1px solid var(--line);padding-top:14px}
+  .pfoot .btn.go{font-size:19px;padding:10px 18px}
+  .mstart{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .mstart p{margin:0;color:var(--muted);max-width:70ch}
+  .startBox .btn{text-align:center}
+
   /* ---------- GAME ---------- */
   #game{position:fixed;inset:0;background:#15171c}
   #game canvas.three{display:block}
@@ -213,10 +248,45 @@
         <p data-i18n="heroP"></p>
       </div>
       <div class="startBox">
-        <button class="btn go" id="btnStart" data-i18n="start"></button>
+        <button class="btn go" id="btnGoPlan" data-i18n="ctaPlan"></button>
+        <button class="btn" id="btnGoMatch" data-i18n="ctaMatch"></button>
         <div class="chips" id="chips"></div>
       </div>
     </header>
+
+    <section id="planner" class="planner">
+      <div class="panel pform">
+        <h2 data-i18n="plFormTitle"></h2>
+        <span class="lbl" data-i18n="plAlliance"></span>
+        <div class="seg" role="radiogroup"><label><input type="radio" name="plAlliance" value="red"><span data-i18n="allyRed"></span></label><label><input type="radio" name="plAlliance" value="blue"><span data-i18n="allyBlue"></span></label></div>
+        <span class="lbl" data-i18n="plShooter"></span>
+        <div class="seg" role="radiogroup"><label><input type="radio" name="plShooter" value="yes"><span data-i18n="yes"></span></label><label><input type="radio" name="plShooter" value="no"><span data-i18n="no"></span></label></div>
+        <p class="hint sm" id="plShooterHint"></p>
+        <span class="lbl" data-i18n="plAuto"></span>
+        <div class="seg" role="radiogroup"><label><input type="radio" name="plAuto" value="none"><span data-i18n="autoNone"></span></label><label><input type="radio" name="plAuto" value="park"><span data-i18n="autoPark"></span></label><label><input type="radio" name="plAuto" value="shoot"><span data-i18n="autoShoot"></span></label></div>
+        <span class="lbl" data-i18n="plFlower"></span>
+        <div class="seg" role="radiogroup"><label><input type="radio" name="plFlower" value="yes"><span data-i18n="flowerYes"></span></label><label><input type="radio" name="plFlower" value="no"><span data-i18n="flowerNo"></span></label></div>
+        <span class="lbl" data-i18n="plPull"></span>
+        <div class="seg" role="radiogroup"><label><input type="radio" name="plPull" value="yes"><span data-i18n="yes"></span></label><label><input type="radio" name="plPull" value="no"><span data-i18n="no"></span></label></div>
+        <span class="lbl" data-i18n="plPartner"></span>
+        <div class="seg" role="radiogroup"><label><input type="radio" name="plPartner" value="unknown"><span data-i18n="partnerUnknown"></span></label><label><input type="radio" name="plPartner" value="shooter"><span data-i18n="partnerShooter"></span></label><label><input type="radio" name="plPartner" value="none"><span data-i18n="partnerNone"></span></label></div>
+        <div class="plsum"><span data-i18n="plMore"></span><b id="plSum"></b></div>
+      </div>
+      <div class="panel pout" aria-live="polite">
+        <div class="phead">
+          <div><div class="kicker" data-i18n="plOutKicker"></div><div class="role" id="plRole"></div><div class="roleSub" id="plRoleSub"></div></div>
+          <div class="score" id="plScore"></div>
+        </div>
+        <div class="rp prp" id="plRp"></div>
+        <div class="pgrid">
+          <div class="pmap"><canvas id="planMap" width="600" height="600"></canvas><div class="slegend" id="planLegend"></div></div>
+          <div id="plSections"></div>
+        </div>
+        <div class="pfoot"><button class="btn go" id="btnTryPlan" data-i18n="tryPlan"></button><span class="note" data-i18n="plDisclaimer"></span></div>
+      </div>
+    </section>
+
+    <h2 class="sectionTitle" id="settings" data-i18n="settingsTitle"></h2>
 
     <div class="layout">
       <section class="panel">
@@ -289,27 +359,33 @@
           </div>
           <div class="note" id="chartNote"></div>
         </section>
-        <div class="split">
-          <section class="panel">
-            <h2 data-i18n="controlsTitle"></h2>
-            <div class="keys" id="keysBox"></div>
-            <p class="note" style="margin-top:10px" id="padNote"></p>
-          </section>
-          <section class="panel">
-            <h2 data-i18n="pointsTitle"></h2>
-            <table class="pts">
-              <tr><td data-i18n="ptTip"></td><td>20</td></tr>
-              <tr><td data-i18n="ptCell"></td><td>2 <span data-i18n="each"></span></td></tr>
-              <tr><td data-i18n="ptBottom"></td><td>5</td></tr>
-              <tr><td data-i18n="ptOwned"></td><td>2 <span data-i18n="each"></span></td></tr>
-              <tr><td data-i18n="ptGarden"></td><td>1 <span data-i18n="each"></span></td></tr>
-              <tr><td data-i18n="ptPark"></td><td>5</td></tr>
-            </table>
-            <p class="note" data-i18n="ptsNote"></p>
-          </section>
-        </div>
       </div>
     </div>
+
+    <h2 class="sectionTitle" id="match" data-i18n="matchTitle"></h2>
+    <section class="panel mstart">
+      <p data-i18n="matchIntro"></p>
+      <button class="btn go" id="btnStart" data-i18n="start"></button>
+    </section>
+      <div class="split">
+        <section class="panel">
+          <h2 data-i18n="controlsTitle"></h2>
+          <div class="keys" id="keysBox"></div>
+          <p class="note" style="margin-top:10px" id="padNote"></p>
+        </section>
+        <section class="panel">
+          <h2 data-i18n="pointsTitle"></h2>
+          <table class="pts">
+            <tr><td data-i18n="ptTip"></td><td>20</td></tr>
+            <tr><td data-i18n="ptCell"></td><td>2 <span data-i18n="each"></span></td></tr>
+            <tr><td data-i18n="ptBottom"></td><td>5</td></tr>
+            <tr><td data-i18n="ptOwned"></td><td>2 <span data-i18n="each"></span></td></tr>
+            <tr><td data-i18n="ptGarden"></td><td>1 <span data-i18n="each"></span></td></tr>
+            <tr><td data-i18n="ptPark"></td><td>5</td></tr>
+          </table>
+          <p class="note" data-i18n="ptsNote"></p>
+        </section>
+      </div>
   </div>
 </div>
 
