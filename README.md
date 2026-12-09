@@ -2,52 +2,60 @@
 
 # Redstoners Biobuzz Season Simulator
 
-Herramienta del equipo Redstoners para **reuniones de alianza** en BIOBUZZ (FIRST Tech Challenge 2026‑27, Manual TU12). Sirve para armar en 2 minutos, con el compañero, el plan del match con datos medidos: quién lanza, dónde arranca cada robot, qué hace en AUTO, en TELEOP y al final, y cuántos puntos y RP se pueden esperar.
+Hoja de estrategia para **reuniones de alianza** en BIOBUZZ (FIRST Tech Challenge 2026‑27, Manual TU12). Le dice a cada drive team, paso a paso, qué hacer para que el plan funcione de punta a punta: desde la cola hasta el PARK.
 
-Interfaz en inglés por defecto, con botón para cambiar a español, y modo claro u oscuro. Funciona en el celular.
+Interfaz en inglés por defecto, con botón para cambiar a español, y modo claro u oscuro. Funciona en el celular y se imprime.
 
 **Abrir en línea:** https://churrasco77taylorsversion-hash.github.io/biobuzz-simulador/
 
-También puedes descargar el repositorio y abrir `index.html` con doble clic (Chrome, Edge o Firefox).
+También puedes descargar el repositorio y abrir `index.html` con doble clic.
 
-## Secciones
+## Cómo se usa en la reunión
 
-- **Plan del match:** eliges el match, la alianza (roja o azul), tu robot y el compañero. Te devuelve:
-  - una hoja con el puntaje típico y su rango (bajo y alto) y los RP alcanzables (SWARM, POLLINATOR 1 y 2);
-  - un mapa con los dos robots: posición inicial legal (G304), ruta del AUTO, ciclo del TELEOP, puntos de tiro ① ②, FLOWER asignada, zona de trabajo de cada uno y lugar de PARK;
-  - una tarjeta por robot (Inicio, AUTO, TELEOP, De 1:00 al final) y los acuerdos de alianza.
+1. En **Equipos**, crea o edita el perfil del compañero con sus respuestas: shooter, AUTO y su confiabilidad, intake de piso, si saca POLLEN de las FLOWERS, si llega arriba de la FLOWER, tiempo de ciclo y precisión.
+2. En **Hoja del match**, elige el match, la alianza, tu robot y el compañero. La hoja recomienda un reparto de roles; puedes cambiarlo en «Reparto de roles».
+3. **Imprimir hoja** o **Compartir link** con el compañero: el link abre la misma hoja con su robot como «nuestro».
 
-  Botones:
-  - **Compartir link**: tu compañero abre el mismo plan, con su robot como "nuestro".
-  - **Imprimir / PDF**: imprime solo la hoja del plan.
-  - **Ver el plan en 3D**: animación autónoma de los dos robots. El motor 3D se carga solo cuando lo pides.
-- **Comparar:** todos los repartos de roles posibles (shooter, alimentador, GARDEN + FLOWERS, apoyo), ordenados por puntaje, con TIPS y RP. Puedes elegir cualquiera para el plan. Incluye los puntos por minuto de cada robot en cada mecanismo.
-- **Equipos:** un perfil por robot: el tuyo y cada compañero que scoutees. Guarda shooter, AUTO y su confiabilidad, intake de piso, si saca de las FLOWERS, si llega arriba, qué piezas maneja, tiempo de ciclo, precisión, velocidad y rango de tiro. Cada dato indica si es *estimado*, *ingresado*, *cronometrado* o *calibrado*. Los perfiles se exportan e importan en JSON.
-- **Lanzador:** anotas tiros reales (distancia, RPM, cuántos entraron de cuántos) y la herramienta:
-  - ajusta la eficiencia real del flywheel, con física de tiro con arrastre;
-  - avisa si las filas no concuerdan entre sí;
-  - marca las distancias a las que el ángulo del hood no permite que la pieza caiga en la CELL;
-  - genera una tabla distancia → RPM lista para copiar en Java (`SHOT_TABLE`);
-  - aplica la precisión y el rango medidos a tu perfil.
-- **Cronómetro:** pensado para el celular en la práctica. Botones grandes: Nuevo ciclo, Cargado, Entró, Falló, Deshacer. Calcula el ciclo promedio, el mejor, la desviación, el tiempo de recoger y de anotar, la precisión y el ciclo normalizado a 4 piezas. Las sesiones se guardan, se exportan en CSV y se aplican al perfil.
+## Qué dice la hoja
 
-## Modelo de puntaje (supuestos)
+Una tabla con una columna por robot y una fila por momento del match, cada paso con su casilla:
 
-- TELEOP de 120 s, menos 7 s para ir al PARK (24 s si también coloca en la FLOWER) y 4 s de margen.
-- Un shooter anota `ciclos × 4 × precisión`; con alimentador su ciclo baja al 72 %. El GARDEN se llena hasta 24 piezas. Tope de 56 piezas lanzadas por alianza.
-- TIP: la primera necesita 1 pieza si el AUTO no la logró; las siguientes, 6 POLLEN (150 g; la masa para un TIP no está en el manual).
-- AUTO: LEAVE 3 + AUTO PARK 5, multiplicados por la confiabilidad. La probabilidad de TIP en AUTO es `confiabilidad × (1 − (1 − precisión)⁴)`.
-- Escenarios: bajo = precisión ×0,8 y ciclo ×1,2; alto = precisión ×1,12 y ciclo ×0,88.
-- La animación 3D muestra la idea del plan con fallos al azar; no predice el match.
+- **Antes (en la cola):** programa de AUTO, precarga, posición inicial medida en pulgadas desde las paredes (G304) y chequeos.
+- **AUTO (0:00–0:30):** a qué punto ir, cuánto lanzar y dónde hacer PARK.
+- **TELEOP (2:00–1:00):** el ciclo de cada robot, dónde recoger, desde qué punto lanzar (punto 1 o punto 2, que se alternan después de cada TIP porque la HIVE se voltea) y la meta de piezas.
+- **FLOWERS (1:00–0:20):** quién lleva NECTAR a qué FLOWER y cómo llenarla.
+- **PARK (0:20–0:00):** a qué lugar va cada robot y antes de cuándo.
+
+Además incluye:
+
+- un mapa del campo con las posiciones;
+- los acuerdos de alianza: zonas de trabajo, FLOWERS, HUMAN PLAYER y llamadas del drive coach;
+- metas de control (fin del AUTO, 1:00, final) para saber si el plan va bien;
+- qué hacer si algo falla (punto de respaldo, robot detenido, FLOWER llena, rival bloqueando);
+- las reglas que no se pueden romper.
+
+## Medir
+
+Para que los números no sean suposiciones:
+
+- **Cronómetro de ciclos** (en el celular): Nuevo ciclo, Cargado, Entró, Falló. Calcula el ciclo y la precisión y los pasa al perfil.
+- **Calibración del lanzador:** con tiros reales calcula la eficiencia del flywheel, el rango confiable y una tabla distancia → RPM para copiar en Java.
+
+La hoja avisa cuando el ciclo o la precisión de un robot todavía son estimados.
+
+## Supuestos del puntaje
+
+- Un shooter anota `ciclos × 4 × precisión`; el GARDEN se llena hasta 24 piezas; tope de 56 piezas lanzadas por alianza.
+- Un TIP cada 6 POLLEN (150 g; la masa para un TIP no está en el manual).
+- Escenario bajo = 20 % peor; alto = 12 % mejor.
+- Los puntos de tiro se calcularon con física de tiro con arrastre para un lanzador típico. Las distancias son a la HIVE y conviene medirlas en el campo.
 
 ## Datos
 
-Todo se guarda en el navegador (localStorage). Para pasarlo a otro dispositivo, exporta los equipos o comparte el link del plan.
+Todo se guarda en el navegador (localStorage). Para pasarlo a otro dispositivo, exporta los equipos o comparte el link de la hoja.
 
 ## Archivos
 
-- `index.html`: estructura y estilos (incluye la hoja para imprimir).
-- `app.js`: perfiles, motor de plan de alianza, comparador, calibración y cronómetro.
-- `sim.js`: motor 3D de la animación (campo, física, robots autónomos con A*).
+- `index.html`: estructura y estilos (incluye la versión para imprimir).
+- `app.js`: perfiles, plan de alianza, hoja, cronómetro y calibración.
 - `i18n.js`: textos en inglés y español.
-- `three.min.js`: Three.js local. Si falta, se usa el CDN.

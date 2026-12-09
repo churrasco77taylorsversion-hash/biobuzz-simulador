@@ -47,7 +47,26 @@ const save = () => { try { localStorage.setItem(STORE, JSON.stringify(D)); } cat
 const team = id => D.teams[id];
 const label = t => (t ? (t.num ? `#${t.num} ` : '') + (t.name || tr('unnamed')) : '–');
 
-// ============================================================ GEOMETRÍA DEL CAMPO (marco rojo)
+// ============================================================ GEOMETRÍA DEL CAMPO (marco rojo, pulgadas)
+// x: 0 = pared de la alianza roja → 144; y: 0 = pared trasera → 144 = público.
+const ROBOT_HALF = 9, ROBOT_R = 10.5, FLOWER_R = 4;
+const FLOWERS = [{ x: 48, y: 4 }, { x: 140, y: 48 }, { x: 96, y: 140 }, { x: 4, y: 96 }];
+const LEG_X = [72 - 24.73, 72 + 24.73], LEG_Y0 = 72 - 19.47, LEG_Y1 = 72 + 19.47;
+const ZONES = { loadRed: { x0: 0, x1: 11, y0: 25, y1: 48 }, loadBlue: { x0: 133, x1: 144, y0: 96, y1: 119 } };
+const CELL_H = 55.2; // altura del centro de la CELL abierta
+// Puntos de tiro limpios para la HIVE roja (x, y, rumbo, distancia al centro), calculados con la física del lanzador.
+// A = CELL abierta al inicio (lado del público); B = después de un TIP (lado trasero).
+const SPOT_RAW = {
+  A: [[12,112,-0.486,54],[12,116,-0.549,56],[12,120,-0.608,58],[16,112,-0.523,51],[16,116,-0.589,53],[16,120,-0.649,55],[16,124,-0.704,58],[20,120,-0.695,52],[20,124,-0.752,55],[20,128,-0.802,58],[24,124,-0.804,52],[24,128,-0.855,55],[28,128,-0.913,52],[28,132,-0.957,56],[32,128,-0.976,50],[32,132,-1.018,53],[36,104,-0.627,30],[36,108,-0.728,32],[36,132,-1.084,51],[40,108,-0.819,29],[40,112,-0.903,32],[40,132,-1.156,50],[44,112,-1.008,30],[44,116,-1.072,33],[48,112,-1.129,28],[48,116,-1.183,32],[52,116,-1.305,30],[52,120,-1.336,34],[56,116,-1.435,30],[56,120,-1.452,34],[60,116,-1.571,29],[60,120,-1.571,33]],
+  B: [[12,24,0.608,58],[12,28,0.549,56],[12,32,0.486,54],[12,36,0.419,53],[12,40,0.347,51],[16,20,0.704,58],[16,24,0.649,55],[16,28,0.589,53],[16,32,0.523,51],[20,16,0.802,58],[20,20,0.752,55],[20,24,0.695,52],[24,16,0.855,55],[24,20,0.804,52],[28,12,0.957,56],[28,16,0.913,52],[32,12,1.018,53],[32,16,0.976,50],[36,36,0.728,32],[36,40,0.627,30],[40,32,0.903,32],[40,36,0.819,29],[44,28,1.072,33],[44,32,1.008,30],[48,28,1.183,32],[48,32,1.129,28],[52,24,1.336,34],[52,28,1.305,30],[56,24,1.452,34],[56,28,1.435,30],[60,24,1.571,33],[60,28,1.571,29]],
+};
+const getSpots = up => SPOT_RAW[up].map(([x, y, h, d]) => ({ x, y, h, d }));
+function staticClear(x, y) {
+  const leg = Math.min(...LEG_X.map(lx => Math.hypot(x - lx, Math.max(LEG_Y0 - y, 0, y - LEG_Y1))));
+  const fl = Math.min(...FLOWERS.map(f => Math.hypot(x - f.x, y - f.y)));
+  return Math.min(leg - (ROBOT_R + 2), fl - (ROBOT_R + FLOWER_R + 0.5), x - ROBOT_HALF, 144 - ROBOT_HALF - x, y - ROBOT_HALF, 144 - ROBOT_HALF - y);
+}
+// ---- puntos del plan
 const PARK = [{ x: 13, y: 27 }, { x: 13, y: 51 }];
 const FL = { rear: 0, aud: 3 };                                   // FLOWERS del lado rojo por zona
 const FL_SPOT = { 0: { x: 48, y: 20.5, h: -Math.PI / 2 }, 3: { x: 20.5, y: 96, h: Math.PI } };
@@ -59,11 +78,11 @@ function startCandidates() {
   const c = [];
   for (let y = 9.5; y <= 134.5; y += 2) c.push({ x: 9.5, y, h: 0, wall: 'wallAlliance' });
   for (let x = 11.5; x <= 62.5; x += 2) { c.push({ x, y: 9.5, h: Math.PI / 2, wall: 'wallRear' }); c.push({ x, y: 134.5, h: -Math.PI / 2, wall: 'wallAudience' }); }
-  return c.filter(p => !(p.x - 9 < 11 && p.y + 9 > 25 && p.y - 9 < 48) && SIM.FLOWERS.every(f => Math.hypot(f.x - p.x, f.y - p.y) > 15));
+  return c.filter(p => !(p.x - 9 < 11 && p.y + 9 > 25 && p.y - 9 < 48) && FLOWERS.every(f => Math.hypot(f.x - p.x, f.y - p.y) > 15));
 }
 function chooseSpots(p, zone, avoid) {
   const anchor = ANCHOR[zone];
-  let A = SIM.getSpots('A').filter(s => s.x <= 63), B = SIM.getSpots('B').filter(s => s.x <= 63);
+  let A = getSpots('A').filter(s => s.x <= 63), B = getSpots('B').filter(s => s.x <= 63);
   const inR = s => s.d >= p.rmin && s.d <= p.rmax;
   let inRange = true;
   const fa = A.filter(inR), fb = B.filter(inR);
@@ -76,7 +95,10 @@ function chooseSpots(p, zone, avoid) {
     const c = dist(a, anchor) + dist(b, anchor) + 0.5 * dist(a, b);
     if (!best || c < best.c) best = { c, a, b };
   }));
-  return best ? { A: best.a, B: best.b, inRange } : { A: null, B: null, inRange: false };
+  if (!best) return { A: null, B: null, inRange: false };
+  // respaldo: el punto más cercano a la HIVE del mismo lado que el 1, lejos del principal (si fallas o te bloquean)
+  const backup = A.filter(s => dist(s, best.a) >= 14).sort((x, y) => x.d - y.d || dist(x, best.a) - dist(y, best.a))[0] || null;
+  return { A: best.a, B: best.b, backup, inRange };
 }
 
 // ============================================================ MODELO DE PUNTAJE
@@ -157,7 +179,16 @@ function buildPlan() {
   // puntos de tiro (también para el AUTO de quien tenga shooter)
   const taken = [];
   R.forEach(r => {
-    if (canShoot(r.p) && (r.role === 'shoot' || r.p.auto === 'shoot')) { r.spots = chooseSpots(r.p, r.zone, taken); if (r.spots.A) taken.push(r.spots.A, r.spots.B); }
+    if (canShoot(r.p) && (r.role === 'shoot' || r.p.auto === 'shoot')) { r.spots = chooseSpots(r.p, r.zone, taken); r.backup = r.spots.backup; if (r.spots.A) taken.push(r.spots.A, r.spots.B); }
+  });
+  // respaldo de cada shooter: lejos de los puntos (y del respaldo) del otro robot
+  const used = R.filter(r => r.spots && r.spots.A).flatMap(r => [r.spots.A, r.spots.B]);
+  R.forEach(r => {
+    if (!(r.spots && r.spots.A)) return;
+    const mine = [r.spots.A, r.spots.B], others = used.filter(s => !mine.includes(s));
+    const pool = getSpots('A').filter(s => dist(s, r.spots.A) >= 14 && others.every(o => dist(o, s) >= 26) && s.d >= r.p.rmin - 6 && s.d <= r.p.rmax + 6);
+    r.backup = pool.sort((x, y) => x.d - y.d || dist(x, r.spots.A) - dist(y, r.spots.A))[0] || null;
+    if (r.backup) used.push(r.backup);
   });
   // punto de entrega para el alimentador
   const shooterR = R.find(r => r.role === 'shoot');
@@ -167,7 +198,7 @@ function buildPlan() {
       let fp = null;
       for (const off of [16, 22, 12, 28]) for (const dx of [0, -8, 8, -14]) {
         const c = { x: clamp(m.x + dx, 12, 60), y: clamp(m.y + (r.zone === 'aud' ? off : -off), 12, 132) };
-        if (SIM.staticClear(c.x, c.y) > 3 && dist(c, a) > 20 && dist(c, b) > 20) { fp = c; break; }
+        if (staticClear(c.x, c.y) > 3 && dist(c, a) > 20 && dist(c, b) > 20) { fp = c; break; }
         if (fp) break;
       }
       fp = fp || { x: m.x, y: m.y + (r.zone === 'aud' ? 16 : -16) };
@@ -201,74 +232,161 @@ function buildPlan() {
   return { us, pa, R, ev, pick, best, list, blue: D.match.alliance === 'blue' };
 }
 
-// ============================================================ TEXTOS DEL PLAN
+// ============================================================ TEXTOS DE LA HOJA
+// En la alianza azul el plan es el mismo rotado 180°: lo "trasero" del marco rojo es el lado del público.
 function N(key, blue) {
-  const sw = { wallRear: 'wallAudience', wallAudience: 'wallRear', zone_rear: 'zone_aud', zone_aud: 'zone_rear', fl_0: 'fl_2' };
+  const sw = { wallRear: 'wallAudience', wallAudience: 'wallRear', zone_rear: 'zone_aud', zone_aud: 'zone_rear', fl_0: 'fl_2', w_rear: 'w_aud', w_aud: 'w_rear', side_aud: 'side_rear' };
   return tr(blue && sw[key] ? sw[key] : key);
 }
-function robotLines(P, r) {
-  const b = P.blue, other = P.R.find(o => o !== r), oname = label(other.p), e = r.ev;
-  const L = { start: [], auto: [], tele: [], end: [] };
-  L.start.push(tr('pStart', { wall: N(r.start.wall, b) }));
-  if (r.p.auto === 'none') L.auto.push(tr('pAutoNone'));
-  else if (r.p.auto === 'shoot' && r.spots && r.spots.A) {
-    const pTip = r.p.autoRel / 100 * (1 - Math.pow(1 - r.p.acc / 100, 4));
-    L.auto.push(tr('pAutoShoot', { d: fmt(r.spots.A.d), p: Math.round(pTip * 100), k: r.slot + 1 }));
-  } else L.auto.push(tr('pAutoPark', { k: r.slot + 1 }));
-  if (r.p.auto !== 'none' && r.p.autoRel < 70) L.auto.push(tr('pAutoRel', { p: r.p.autoRel }));
-  const fl = N('fl_' + r.flower, b), zone = N('zone_' + r.zone, b);
-  if (r.role === 'shoot') {
-    L.tele.push(tr('pShoot', { zone, src: r.p.pull ? fl : tr('srcFloor') }));
-    L.tele.push(tr('pShootNums', { c: fmt(e.cycles, 0), n: fmt(e.pieces, 0), cyc: fmt(r.p.cycle, 0) }));
-    if (r.spots && !r.spots.inRange) L.tele.push(tr('pOutRange', { a: r.p.rmin, b: r.p.rmax }));
-  } else if (r.role === 'feed') L.tele.push(tr('pFeed', { zone, o: oname }));
-  else if (r.role === 'garden') L.tele.push(tr('pGarden', { zone, n: fmt(e.pieces, 0) }));
-  else L.tele.push(tr('pSupport', { o: oname }));
-  if (r.placer) L.end.push(tr('pFlower', { fl, p: fmt(e.flowerPts || 0, 0) }));
-  L.end.push(tr('pPark', { k: r.slot + 1 }));
+const inch = v => Math.max(0, Math.round(v));
+const tiles = v => (Math.round(v / 12) / 2).toString().replace('.', I18N.lang === 'es' ? ',' : '.');
+function where(p, blue) { // posición medible con cinta: desde la pared de alianza y desde la pared trasera/público más cercana
+  const fromRear = p.y <= 72, dy = fromRear ? p.y : 144 - p.y;
+  return tr('where', { a: inch(p.x), b: inch(dy), w: N(fromRear ? 'w_rear' : 'w_aud', blue) });
+}
+function startText(r, blue) {
+  const s = r.start;
+  if (s.wall === 'wallAlliance') {
+    const fromRear = s.y <= 72, e = (fromRear ? s.y : 144 - s.y) - ROBOT_HALF;
+    return tr('startAlliance', { e: inch(e), t: tiles(e), w: N(fromRear ? 'w_rear' : 'w_aud', blue) });
+  }
+  const e = s.x - ROBOT_HALF;
+  return tr('startSide', { wall: N(s.wall === 'wallRear' ? 'w_rear' : 'w_aud', blue), e: inch(e), t: tiles(e) });
+}
+const nm = r => (r.us ? '★ ' : '② ') + label(r.p);
+function blocks(P) {
+  const b = P.blue, t = P.ev.typ;
+  const out = { pre: [], auto: [], early: [], mid: [], late: [], pre_all: [] };
+  P.R.forEach(r => {
+    const e = r.ev, other = P.R.find(o => o !== r), oname = label(other.p);
+    const fl = N('fl_' + r.flower, b), zone = N('zone_' + r.zone, b), src = r.p.pull ? fl : tr('srcFloor');
+    // ---- antes del match
+    const pre = [];
+    pre.push(tr('preAuto', { a: tr('autoName_' + (r.p.auto === 'shoot' && !(r.spots && r.spots.A) ? 'park' : r.p.auto), { k: r.slot + 1 }) }));
+    if (r.p.auto === 'shoot' && r.spots && r.spots.A) pre.push(tr('prePreload'));
+    pre.push(startText(r, b));
+    pre.push(tr('preFacing'));
+    pre.push(tr('preCheck'));
+    out.pre.push(pre);
+    // ---- AUTO
+    const au = [];
+    if (r.p.auto === 'none') au.push(tr('aNone'));
+    else if (r.p.auto === 'shoot' && r.spots && r.spots.A) {
+      const pTip = r.p.autoRel / 100 * (1 - Math.pow(1 - r.p.acc / 100, 4));
+      if (P.R.filter(o => o.p.auto === 'shoot' && o.spots && o.spots.A).length === 2 && r.zone === 'aud') au.push(tr('aWait'));
+      au.push(tr('aDrive', { w: where(r.spots.A, b), d: inch(r.spots.A.d) }));
+      au.push(tr('aShoot4', { p: Math.round(pTip * 100) }));
+      au.push(tr('aPark', { k: r.slot + 1, w: where(PARK[r.slot], b) }));
+    } else { au.push(tr('aLeave')); au.push(tr('aPark', { k: r.slot + 1, w: where(PARK[r.slot], b) })); }
+    if (r.p.auto !== 'none' && r.p.autoRel < 70) au.push(tr('aRel', { p: r.p.autoRel }));
+    out.auto.push(au);
+    // ---- TELEOP 2:00–1:00
+    const ea = [];
+    if (r.role === 'shoot') {
+      ea.push(tr('tShootLoop', { src, zone }));
+      ea.push(tr('tSpots', { w1: where(r.spots.A, b), d1: inch(r.spots.A.d), w2: where(r.spots.B, b), d2: inch(r.spots.B.d), side: N('side_aud', b) }));
+      ea.push(tr('tShootGoal', { n: Math.round(e.pieces * 60 / e.T), c: fmt(r.p.cycle, 0) }));
+      if (!r.spots.inRange) ea.push(tr('tOutRange', { a: r.p.rmin, b: r.p.rmax }));
+    } else if (r.role === 'feed') {
+      ea.push(tr('tFeed', { zone, src, o: oname }));
+      if (r.feedPt) ea.push(tr('tFeedPt', { w: where(r.feedPt, b) }));
+      ea.push(tr('tFeedRule'));
+    } else if (r.role === 'garden') {
+      ea.push(tr('tGarden', { zone, src }));
+      ea.push(tr('tGardenGoal', { n: Math.round(e.pieces * 60 / e.T) }));
+    } else ea.push(tr('tSupport', { o: oname, zone }));
+    ea.push(tr(r.role === 'shoot' ? 'tStayZoneS' : 'tStayZone', { zone }));
+    out.early.push(ea);
+    // ---- 1:00–0:20
+    const mi = [];
+    if (r.placer) {
+      mi.push(tr('mFlower', { fl, w: where(FL_SPOT[r.flower], b) }));
+      mi.push(tr('mFlowerHow', { p: fmt(e.flowerPts || 0, 0) }));
+      if (r.role === 'shoot') mi.push(tr('mThenShoot'));
+      else if (r.role !== 'support') mi.push(tr('mThenTask'));
+    } else if (r.role === 'shoot') mi.push(tr('mKeepShoot'));
+    else if (r.role === 'feed' || r.role === 'garden') mi.push(tr('mKeep'));
+    else mi.push(tr('mSupport'));
+    out.mid.push(mi);
+    // ---- 0:20–0:00
+    const la = [tr('lPark', { k: r.slot + 1, w: where(PARK[r.slot], b) })];
+    if (r.role === 'shoot') la.unshift(tr('lLastShot'));
+    out.late.push(la);
+  });
+  return out;
+}
+function allianceChecks(P) {
+  const b = P.blue, t = P.ev.typ, L = [];
+  const rear = P.R.find(r => r.zone === 'rear'), aud = P.R.find(r => r.zone === 'aud');
+  L.push(tr('cRoles', { a: nm(rear), za: N('zone_rear', b), b: nm(aud), zb: N('zone_aud', b) }));
+  const placers = P.R.filter(r => r.placer);
+  if (placers.length) L.push(tr('cFlowers', { list: placers.map(r => `${nm(r)} → ${N('fl_' + r.flower, b)}`).join('; ') }));
+  L.push(tr('cHuman'));
+  L.push(tr('cCalls'));
   return L;
 }
-function allianceLines(P) {
-  const L = [], t = P.ev.typ, b = P.blue;
-  const rear = P.R.find(r => r.zone === 'rear'), aud = P.R.find(r => r.zone === 'aud');
-  L.push(tr('aZones', { a: label(rear.p), za: N('zone_rear', b), b: label(aud.p), zb: N('zone_aud', b) }));
-  if (t.swarm >= 16) L.push(tr('aSwarmOk', { s: t.swarm })); else L.push(tr('aSwarmNo', { s: t.swarm }));
-  if (P.R.every(r => r.role !== 'shoot')) L.push(tr('aNoTips'));
-  else L.push(tr('aTips', { lo: P.ev.lo.tips, typ: t.tips, hi: P.ev.hi.tips }));
-  if (P.R.filter(r => r.p.auto === 'shoot' && canShoot(r.p)).length === 2) L.push(tr('aAutoBoth'));
-  if (P.pick.key !== P.best.key) L.push(tr('aNotBest', { d: fmt(P.best.typ.total - t.total) }));
-  L.push(tr('aRules'));
-  return L;
+function goals(P) {
+  const t = P.ev.typ, lo = P.ev.lo, G = [];
+  const shooters = P.R.filter(r => r.role === 'shoot');
+  G.push([tr('gAuto'), P.R.some(r => r.p.auto === 'shoot' && r.spots && r.spots.A) ? tr('gAutoTip', { p: Math.round(t.pTip * 100) }) : tr('gAutoPark')]);
+  if (shooters.length) {
+    const early = shooters.reduce((a, r) => a + r.ev.pieces * 60 / r.ev.T, 0);
+    const autoTip = t.pTip >= 0.5 ? 1 : 0;
+    const tipsAt60 = autoTip + (autoTip ? Math.floor(early / 6) : (early >= 1 ? 1 + Math.floor((early - 1) / 6) : 0));
+    G.push(['1:00', tr('gAt60', { n: Math.min(tipsAt60, t.tips), p: Math.round(early) })]);
+    G.push([tr('gEnd'), tr('gTips', { n: t.tips, lo: lo.tips })]);
+  } else G.push([tr('gEnd'), tr('gNoShoot', { g: Math.round(t.garden) })]);
+  G.push([tr('gPark'), tr('gParkAll')]);
+  G.push([tr('gScore'), tr('gScoreTxt', { typ: fmt(t.total), lo: fmt(lo.total), hi: fmt(P.ev.hi.total) })]);
+  return G;
+}
+function contingencies(P) {
+  const b = P.blue, L = [];
+  P.R.forEach(r => {
+    const other = P.R.find(o => o !== r);
+    if (r.role === 'shoot' && r.backup) L.push(tr('kMiss', { r: nm(r), w: where(r.backup, b), d: inch(r.backup.d) }));
+    if (r.role === 'shoot') L.push(tr('kBlocked', { r: nm(r) }));
+    if (r.p.auto === 'shoot' && r.spots && r.spots.A && r.p.autoRel < 85) L.push(tr('kAutoFail', { r: nm(r), k: r.slot + 1 }));
+    L.push(tr('kDead', { r: nm(other), o: nm(r), z: N('zone_' + other.zone, b) }));
+  });
+  const feeder = P.R.find(r => r.role === 'garden' && canCollect(r.p)), shooter = P.R.find(r => r.role === 'shoot');
+  if (feeder && shooter) L.push(tr('kBehind', { r: nm(feeder), s: nm(shooter) }));
+  if (P.R.some(r => r.placer)) L.push(tr('kFlowerFull'));
+  L.push(tr('kEmpty'));
+  return [...new Set(L)];
 }
 
-// ============================================================ RENDER: PLAN
+// ============================================================ RENDER: HOJA
 let PLAN = null;
 function renderPlan() {
   PLAN = buildPlan();
   const P = PLAN; if (!P) return;
-  const m = D.match;
+  const m = D.match, B = blocks(P);
+  const rn = c => c.roles.map(x => tr('role_' + x)).join(' + ');
+  $('mRoles').innerHTML = P.list.map((c, i) => `<option value="${i ? c.key : ''}"${c.key === P.pick.key ? ' selected' : ''}>${i ? '' : '★ '}${rn(c)} · ${fmt(c.typ.total)} ${tr('pts')}</option>`).join('');
   $('pTitle').textContent = tr('planTitle', { m: m.label || '–', a: tr('ally_' + m.alliance) });
-  $('pTeams').textContent = `${label(P.us)}  +  ${label(P.pa)}`;
+  $('pTeams').innerHTML = P.R.map(r => `<span class="tm ${r.us ? 'us' : 'pa'}">${esc(nm(r))} · ${tr('role_' + r.role)}</span>`).join('');
   $('pScore').innerHTML = `<div class="pts">${fmt(P.ev.typ.total)}</div><div class="ptsl">${tr('range', { lo: fmt(P.ev.lo.total), hi: fmt(P.ev.hi.total) })}</div>`;
   const rp = [[tr('rpSwarmS'), P.ev.typ.swarm >= 16], ['POLLINATOR 1', P.ev.typ.tips >= 4], ['POLLINATOR 2', P.ev.typ.tips >= 7]];
-  $('pRp').innerHTML = rp.map(([l, on]) => `<span class="${on ? 'on' : ''}">${on ? '✔ ' : ''}${l}</span>`).join('');
-  $('pRobots').innerHTML = P.R.map(r => {
-    const L = robotLines(P, r);
-    const sec = (k, ic) => `<div class="rsec"><span class="ic">${ic}</span><div><b>${tr('sec_' + k)}</b><ul>${L[k].map(x => `<li>${x}</li>`).join('')}</ul></div></div>`;
-    const srcBadge = k => r.p.src && r.p.src[k] && r.p.src[k] !== 'est' ? `<span class="badge ok">${tr('src_' + r.p.src[k])}</span>` : `<span class="badge">${tr('src_est')}</span>`;
-    return `<article class="rcard ${r.us ? 'us' : 'pa'}">
-      <header><span class="mk">${r.us ? '★' : '②'}</span><div><div class="rname">${esc(label(r.p))}</div><div class="rrole">${tr('role_' + r.role)}</div></div></header>
-      <div class="rmeta">${tr('metaCycle', { c: fmt(r.p.cycle, 1) })} ${srcBadge('cycle')}${r.p.shooter ? ` · ${tr('metaAcc', { a: fmt(r.p.acc) })} ${srcBadge('acc')}` : ''}</div>
-      ${sec('start', '★')}${sec('auto', 'A')}${sec('tele', 'T')}${sec('end', 'E')}
-    </article>`;
-  }).join('');
-  $('pAlliance').innerHTML = allianceLines(P).map(x => `<li>${x}</li>`).join('');
+  $('pRp').innerHTML = rp.map(([l, on]) => `<span class="${on ? 'on' : ''}">${on ? '✔ ' : '✕ '}${l}</span>`).join('');
+  const head = `<tr><th></th>${P.R.map(r => `<th class="${r.us ? 'us' : 'pa'}">${esc(nm(r))}<small>${tr('role_' + r.role)}</small></th>`).join('')}</tr>`;
+  const row = (lab, sub, arr) => `<tr><th scope="row">${lab}${sub ? `<small>${sub}</small>` : ''}</th>${arr.map(items => `<td><ul class="ck">${items.map(x => `<li>${x}</li>`).join('')}</ul></td>`).join('')}</tr>`;
+  $('pTable').innerHTML = head +
+    row(tr('s_pre'), tr('s_preSub'), B.pre) +
+    row('AUTO', '0:00 – 0:30', B.auto) +
+    row('TELEOP', '2:00 – 1:00', B.early) +
+    row(tr('s_mid'), '1:00 – 0:20', B.mid) +
+    row(tr('s_late'), '0:20 – 0:00', B.late);
+  $('pAlliance').innerHTML = allianceChecks(P).map(x => `<li>${x}</li>`).join('');
+  $('pGoals').innerHTML = goals(P).map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join('');
+  $('pIfs').innerHTML = contingencies(P).map(x => `<li>${x}</li>`).join('');
+  $('pRules').innerHTML = ['rG304', 'rG407', 'rG408', 'rG410', 'rG417'].map(k => `<li>${tr(k)}</li>`).join('');
   $('pNotes').textContent = m.notes || '';
   $('pNotesWrap').classList.toggle('hidden', !m.notes);
-  $('pLegend').innerHTML = [['★', 'var(--us)', tr('lgUs')], ['②', 'var(--pa)', tr('lgPa')], ['- -', 'var(--ink)', tr('lgAuto')], ['—', 'var(--ink)', tr('lgTele')], ['···', 'var(--ink)', tr('lgEnd')], ['①②', 'var(--ink)', tr('lgSpots')], ['P', 'var(--ink)', tr('lgPark')]]
+  $('pWarn').innerHTML = P.R.filter(r => r.p.src.cycle === 'est' || (r.p.shooter && r.p.src.acc === 'est')).map(r => tr('warnEst', { r: esc(nm(r)) })).join('<br>');
+  $('pLegend').innerHTML = [['★', 'var(--us)', tr('lgUs')], ['②', 'var(--pa)', tr('lgPa')], ['- -', 'var(--ink)', tr('lgAuto')], ['—', 'var(--ink)', tr('lgTele')], ['1 2', 'var(--ink)', tr('lgSpots')], ['P', 'var(--ink)', tr('lgPark')]]
     .map(([s, c, t]) => `<span><b style="color:${c}">${s}</b> ${t}</span>`).join('');
   drawPlanMap($('planMap'), P);
-  $('animNote').textContent = P.blue ? tr('animBlue') : tr('animNote');
 }
 function drawPlanMap(c, P) {
   const g = c.getContext('2d'), s = c.width / 152, o = 4 * s, blue = P.blue;
@@ -285,12 +403,12 @@ function drawPlanMap(c, P) {
     const col = r.us ? cUs : cPa, y0 = r.zone === 'rear' ? 0 : 72, a = T({ x: 0, y: y0 }), b = T({ x: 72, y: y0 + 72 });
     g.fillStyle = col; g.globalAlpha = 0.13; g.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), 72, 72); g.globalAlpha = 1;
   });
-  const Z = SIM.ZONES, zr = (z, col) => { const a = T({ x: z.x0, y: z.y0 }), b = T({ x: z.x1, y: z.y1 }); g.fillStyle = col; g.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)); };
+  const Z = ZONES, zr = (z, col) => { const a = T({ x: z.x0, y: z.y0 }), b = T({ x: z.x1, y: z.y1 }); g.fillStyle = col; g.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)); };
   zr(Z.loadRed, 'rgba(224,16,58,.55)'); zr(Z.loadBlue, 'rgba(42,106,232,.55)');
   zr({ x0: 0, x1: 23, y0: 141, y1: 144 }, '#e0103a'); zr({ x0: 121, x1: 144, y0: 0, y1: 3 }, '#2a6ae8');
-  g.fillStyle = '#a3aab4'; SIM.LEG_X.forEach(x => g.fillRect(x - 1, SIM.LEG_Y0, 2, SIM.LEG_Y1 - SIM.LEG_Y0));
+  g.fillStyle = '#a3aab4'; LEG_X.forEach(x => g.fillRect(x - 1, LEG_Y0, 2, LEG_Y1 - LEG_Y0));
   g.fillStyle = 'rgba(224,16,58,.6)'; g.fillRect(blue ? 74 : 50, 60, 20, 24); g.fillStyle = 'rgba(42,106,232,.6)'; g.fillRect(blue ? 50 : 74, 60, 20, 24);
-  SIM.FLOWERS.forEach(f => { g.fillStyle = '#ff8fb1'; g.beginPath(); g.arc(f.x, f.y, 4, 0, 7); g.fill(); });
+  FLOWERS.forEach(f => { g.fillStyle = '#ff8fb1'; g.beginPath(); g.arc(f.x, f.y, 4, 0, 7); g.fill(); });
   const path = (pts, col, dash, w) => {
     pts = pts.filter(Boolean).map(T); if (pts.length < 2) return;
     g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash); g.lineJoin = g.lineCap = 'round';
@@ -304,10 +422,9 @@ function drawPlanMap(c, P) {
   };
   P.R.forEach(r => {
     const col = r.us ? cUs : cPa;
-    path(r.endPath, col, [0.8, 2], 1.1);
     path(r.loop, col, [], 1.8);
     path(r.autoPath, col, [3, 2], 1.4);
-    if (r.placer) { const f = T(SIM.FLOWERS[r.flower]); g.strokeStyle = col; g.lineWidth = 1.2; g.beginPath(); g.arc(f.x, f.y, 6.5, 0, 7); g.stroke(); }
+    if (r.placer) { const f = T(FLOWERS[r.flower]); g.strokeStyle = col; g.lineWidth = 1.2; g.beginPath(); g.arc(f.x, f.y, 6.5, 0, 7); g.stroke(); }
     if (r.feedPt) { const p = T(r.feedPt); g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(p.x - 3, p.y - 3, 6, 6); }
   });
   const disc = (p, col, txt, rad = 4.4) => {
@@ -359,34 +476,9 @@ function renderAll() {
   applyLang();
   renderMatchForm();
   renderPlan();
-  renderCompare();
   renderTeams();
   renderCal();
   renderTimer();
-}
-
-// ============================================================ COMPARADOR
-function renderCompare() {
-  const P = PLAN; if (!P) return;
-  const rn = r => tr('role_' + r);
-  $('cmpHead').textContent = tr('cmpHead', { a: label(P.us), b: label(P.pa) });
-  $('cmpTable').innerHTML = `<tr><th>${tr('cmpRoles', { a: esc(label(P.us)), b: esc(label(P.pa)) })}</th><th>${tr('cmpPts')}</th><th>TIPS</th><th>RP</th><th></th></tr>` +
-    P.list.map((c, i) => {
-      const on = c.key === P.pick.key, t = c.typ;
-      const rp = [t.swarm >= 16 ? 'S' : '', t.tips >= 4 ? 'P1' : '', t.tips >= 7 ? 'P2' : ''].filter(Boolean).join(' · ') || '–';
-      return `<tr class="${on ? 'sel' : ''}"><td>${i === 0 ? `<span class="badge ok">${tr('best')}</span> ` : ''}${rn(c.roles[0])} + ${rn(c.roles[1])}</td>
-        <td><b>${fmt(t.total)}</b> <small>(${fmt(c.lo.total)}–${fmt(c.hi.total)})</small></td><td>${c.lo.tips}–${c.hi.tips}</td><td>${rp}</td>
-        <td>${on ? `<span class="badge ok">${tr('inUse')}</span>` : `<button class="btn sm" data-use="${c.key}">${tr('use')}</button>`}</td></tr>`;
-    }).join('');
-  $('cmpTable').querySelectorAll('[data-use]').forEach(b => b.onclick = () => { D.match.override = b.dataset.use; save(); renderPlan(); renderCompare(); });
-  // puntos por minuto por mecanismo
-  const ppm = p => {
-    const rows = [];
-    if (canShoot(p)) rows.push([tr('mShoot'), 60 / Math.max(4, p.cycle) * 4 * p.acc / 100 * (20 / TIP_N + 0.4)]);
-    if (canCollect(p)) rows.push([tr('mGarden'), Math.min(60 / Math.max(4, p.cycle * 0.85) * 4, 24 / 1.5)]);
-    return rows;
-  };
-  $('ppm').innerHTML = [P.us, P.pa].map(p => `<div class="ppmc"><b>${esc(label(p))}</b>${ppm(p).map(([k, v]) => `<div class="bar"><span>${k}</span><i style="width:${clamp(v / 30 * 100, 2, 100)}%"></i><em>${fmt(v, 1)}</em></div>`).join('') || `<p class="note">${tr('ppmNone')}</p>`}</div>`).join('');
 }
 
 // ============================================================ EQUIPOS
@@ -498,37 +590,6 @@ async function doShare() {
 let flashT = 0;
 function flash(msg) { const el = $('flash'); el.textContent = msg; el.classList.add('on'); clearTimeout(flashT); flashT = setTimeout(() => el.classList.remove('on'), 2600); }
 
-// ============================================================ ANIMACIÓN 3D (carga diferida)
-function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.head.appendChild(s); }); }
-async function ensureThree() {
-  if (window.THREE) return;
-  try { await loadScript('three.min.js'); } catch (e) { await loadScript('https://unpkg.com/three@0.159.0/build/three.min.js'); }
-}
-async function playAnimation() {
-  const P = PLAN; if (!P) return;
-  const btn = $('btnAnim'); btn.disabled = true; btn.textContent = tr('loading3d');
-  try { await ensureThree(); } catch (e) { flash(tr('no3d')); btn.disabled = false; btn.textContent = tr('anim'); return; }
-  btn.disabled = false; btn.textContent = tr('anim');
-  const CUS = 0xf28a2e, CPA = 0x22b8cf;
-  const robots = P.R.map(r => ({
-    name: r.us ? (r.p.name || tr('us')) : (r.p.name || tr('partner')), team: r.p.num, us: r.us, role: r.role,
-    start: r.start, speed: r.p.speed, acc: r.p.acc / 100, pickTypes: r.p.pick,
-    // el motor 3D cicla en ~8 s; se frena para respetar el ciclo del perfil
-    intakeTime: 0.25 + Math.max(0, r.p.cycle - 8) * 0.12, fireDelay: 0.4 + Math.max(0, r.p.cycle - 8) * 0.08,
-    cap: { shooter: r.role === 'shoot', autoShoot: r.p.auto === 'shoot' && canShoot(r.p), flower: r.placer, pull: r.p.pull, floor: r.p.floor,
-      spots: r.spots && r.spots.A ? { A: r.spots.A, B: r.spots.B } : null, auto: r.p.auto,
-      dump: r.role === 'garden' ? 'garden' : r.role === 'feed' ? 'feed' : null, feedPt: r.feedPt || null,
-      zone: r.zone, parkSlot: r.slot, pullFlowers: [r.flower], placeFlower: r.placer ? r.flower : null },
-  }));
-  const lines = [], rings = [];
-  P.R.forEach(r => {
-    const col = r.us ? CUS : CPA;
-    lines.push({ pts: r.autoPath.filter(Boolean), color: col }, { pts: r.loop.filter(Boolean), color: col });
-    if (r.spots && r.spots.A) rings.push({ x: r.spots.A.x, y: r.spots.A.y, color: col }, { x: r.spots.B.x, y: r.spots.B.y, color: col });
-  });
-  SIM.run({ robots, lines, rings, expected: { lo: fmt(P.ev.lo.total), typ: fmt(P.ev.typ.total), hi: fmt(P.ev.hi.total) } });
-}
-
 // ============================================================ CALIBRACIÓN DEL LANZADOR
 const POLLEN = { r: 1.4, m: 25 };
 function dragK() { const rM = POLLEN.r / 39.3701, A = Math.PI * rM * rM; return 0.5 * 1.225 * 0.47 * A / (POLLEN.m / 1000) / 39.3701; }
@@ -557,7 +618,7 @@ function vNeeded(d, ang, h0, H) {
 }
 const surf = (rpm, flyD) => Math.PI * (flyD / 25.4) * rpm / 60; // velocidad superficial en in/s
 function calibrate() {
-  const C = D.cal, H = SIM.cellHeight();
+  const C = D.cal, H = CELL_H;
   const rows = C.shots.filter(s => s.d > 0 && s.rpm > 0 && s.att > 0);
   const pts = [];
   const tight = v => xCross(v * 0.985, C.angle, C.h, H) === null; // la pieza apenas llega a la altura: el ángulo no sirve a esa distancia
@@ -695,7 +756,7 @@ function renderTimer() {
   $('tNew').textContent = s ? tr('tNewCycle') : tr('tStart');
   const st = s ? tStats(s) : null;
   $('tLive').innerHTML = st && st.n ? statsHtml(st) : '';
-  clearInterval(liveTimer); if (open) liveTimer = setInterval(() => { if (!$('vTimer').classList.contains('hidden')) $('tCur').textContent = ((Date.now() - cur.t0) / 1000).toFixed(1) + ' s'; }, 100);
+  clearInterval(liveTimer); if (open) liveTimer = setInterval(() => { if (!$('vMeasure').classList.contains('hidden')) $('tCur').textContent = ((Date.now() - cur.t0) / 1000).toFixed(1) + ' s'; }, 100);
   $('tHist').innerHTML = D.sessions.map((x, i) => {
     const t = tStats(x), tm = team(x.team);
     return `<article class="hist"><header><b>${esc(label(tm))}</b><span class="note">${new Date(x.date).toLocaleString(I18N.lang)}</span></header>${statsHtml(t)}
@@ -730,7 +791,7 @@ function showView(v) {
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('hidden', el.id !== 'v' + v[0].toUpperCase() + v.slice(1)));
   try { localStorage.setItem('redstoners-view', v); } catch (e) {}
-  if (v === 'launcher') renderCal();
+  if (v === 'measure') renderCal();
   if (v === 'plan' && PLAN) drawPlanMap($('planMap'), PLAN);
 }
 function applyLang() {
@@ -746,7 +807,7 @@ function applyLang() {
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem('redstoners-theme', t); } catch (e) {}
-  applyLang(); if (PLAN) drawPlanMap($('planMap'), PLAN); renderCal(); SIM.applyTheme();
+  applyLang(); if (PLAN) drawPlanMap($('planMap'), PLAN); renderCal();
 }
 
 // ============================================================ EVENTOS
@@ -773,8 +834,7 @@ function wire() {
   $('fileImport').onchange = e => { if (e.target.files[0]) importTeams(e.target.files[0]); e.target.value = ''; };
   $('btnShare').onclick = doShare;
   $('btnPrint').onclick = () => { showView('plan'); setTimeout(() => window.print(), 50); };
-  $('btnAnim').onclick = playAnimation;
-  $('btnBestPlan').onclick = () => { D.match.override = null; save(); renderPlan(); renderCompare(); };
+  $('mRoles').onchange = e => { D.match.override = e.target.value || null; save(); renderPlan(); };
   ['flyD', 'h', 'angle'].forEach(k => { $('cal_' + k).onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { D.cal[k] = v; save(); renderCal(); } }; });
   $('calAdd').onclick = () => { const last = D.cal.shots[D.cal.shots.length - 1]; D.cal.shots.push(last ? { d: last.d + 12, rpm: last.rpm + 200, made: 0, att: 10 } : { d: 48, rpm: 3000, made: 0, att: 10 }); save(); renderCal(); };
   $('calExample').onclick = () => { D.cal.angle = 60; D.cal.shots = [{ d: 60, rpm: 3450, made: 8, att: 10 }, { d: 72, rpm: 3620, made: 7, att: 10 }, { d: 84, rpm: 3760, made: 6, att: 10 }, { d: 96, rpm: 3980, made: 4, att: 10 }]; save(); renderCal(); flash(tr('calExampleNote')); };
@@ -795,6 +855,6 @@ readShared();
 wire();
 renderAll();
 let v0 = 'plan'; try { v0 = localStorage.getItem('redstoners-view') || 'plan'; } catch (e) {}
-showView(['plan', 'compare', 'teams', 'launcher', 'timer'].includes(v0) ? v0 : 'plan');
+showView(['plan', 'teams', 'measure'].includes(v0) ? v0 : 'plan');
 window.APP = { get data() { return D; }, buildPlan, combos, calibrate, renderAll };
 })();

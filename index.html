@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Redstoners Biobuzz Season Simulator</title>
-<meta name="claude:search" content="Redstoners alliance meeting tool for FTC BIOBUZZ: team profiles, a two-robot match plan with start positions, AUTO routes, work zones, endgame and estimated score range, shareable link and printable sheet, strategy comparator, launcher calibration from real shots that outputs an RPM table for code, a phone cycle timer, and a 3D animation of the alliance plan. English or Spanish, light or dark.">
+<meta name="claude:search" content="Redstoners alliance meeting tool for FTC BIOBUZZ: team profiles, a printable match sheet that tells both robots what to do from queueing to PARK (start position measured from the walls, AUTO, TELEOP by time block, endgame), alliance agreements, checkpoints, what to do if something fails and key rules; plus a phone cycle timer and launcher calibration that feed the profiles. English or Spanish, light or dark.">
 <link rel="icon" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600;700&display=swap">
@@ -130,18 +130,35 @@
   .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
   #shareBox{margin-top:10px}
 
-  /* comparador */
+  /* hoja */
+  .sheetGrid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px;align-items:start;margin-top:12px}
+  @media (max-width:860px){.sheetGrid{grid-template-columns:minmax(0,1fr)}}
+  .tm{display:inline-block;font-weight:700;margin:2px 10px 0 0;padding-left:8px;border-left:4px solid var(--us)}
+  .tm.pa{border-left-color:var(--pa)}
+  table.plan{width:100%;border-collapse:collapse;font-size:14px;margin-top:14px;table-layout:fixed}
+  table.plan th,table.plan td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}
+  table.plan thead th,table.plan tr:first-child th{font-size:15px}
+  table.plan th small{display:block;font-weight:500;color:var(--muted);font-size:12px}
+  table.plan tr:first-child th.us{border-top:5px solid var(--us)} table.plan tr:first-child th.pa{border-top:5px solid var(--pa)}
+  table.plan th[scope=row]{width:118px;background:var(--panel2);font-family:var(--px);font-weight:500;font-size:16px}
+  table.plan tr:first-child th:first-child{width:118px}
+  ul.ck{margin:0;padding:0;list-style:none}
+  ul.ck li{position:relative;padding-left:22px;margin-bottom:5px;line-height:1.4}
+  ul.ck li::before{content:'';position:absolute;left:0;top:2px;width:13px;height:13px;border:2px solid var(--muted);border-radius:3px}
+  .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:4px}
+  @media (max-width:760px){.two{grid-template-columns:minmax(0,1fr)} table.plan{table-layout:auto;font-size:13px} table.plan th[scope=row],table.plan tr:first-child th:first-child{width:auto}}
+  table.goals{width:100%;border-collapse:collapse;font-size:14px}
+  table.goals th,table.goals td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+  table.goals th{white-space:nowrap;padding-right:12px;color:var(--muted);font-weight:600}
+  .warn{border-left:4px solid #e0a000;background:var(--panel2);padding:8px 12px;border-radius:6px;font-size:13.5px;margin-top:10px}
+  .warn:empty{display:none}
+  /* tablas */
   table.t{width:100%;border-collapse:collapse;font-size:14px}
   table.t th{text-align:left;font-size:12.5px;color:var(--muted);font-weight:600;padding:6px;border-bottom:2px solid var(--line)}
   table.t td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
   table.t tr.sel td{background:var(--panel2)}
   table.t td input{padding:5px 6px;min-width:64px}
   .scroll{overflow-x:auto}
-  .ppm{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-  .bar{display:grid;grid-template-columns:110px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:13px;margin-top:6px}
-  .bar i{display:block;height:12px;border-radius:3px;background:var(--orange)}
-  .bar em{font-style:normal;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
-
   /* equipos */
   .tlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:12px}
   .tcard{border:2px solid var(--line);border-radius:8px;padding:12px;background:var(--panel)}
@@ -185,66 +202,18 @@
   #flash.on{opacity:1;transform:translate(-50%,0)}
   .foot{margin-top:24px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
 
-  /* ---------- 3D ---------- */
-  #game{position:fixed;inset:0;background:#15171c;z-index:30}
-  #game canvas.three{display:block}
-  .hud{position:absolute;pointer-events:none;color:var(--hud-ink);font-weight:600;text-shadow:var(--hud-shadow)}
-  .pill{background:var(--hud-bg);border:2px solid var(--hud-line);border-radius:8px;padding:8px 14px;text-align:center;box-shadow:0 3px 0 rgba(0,0,0,.25)}
-  .pill .lab{font-size:11.5px;font-weight:600;color:var(--hud-muted)}
-  #hudTop{top:10px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:stretch}
-  #timer{font-family:var(--px);font-size:36px;font-variant-numeric:tabular-nums;line-height:1.05}
-  #timer.warn{color:#e0a000} #timer.crit{color:var(--red)}
-  #scoreRed{font-family:var(--px);font-size:32px;line-height:1.1;color:var(--score-red)}
-  #phaseLab{font-size:12.5px;margin-top:2px;color:var(--orange)}
-  #robotsBox{top:10px;left:10px;width:270px;display:flex;flex-direction:column;gap:8px}
-  .rb{background:var(--hud-bg);border:2px solid var(--hud-line);border-left:5px solid var(--pa);border-radius:8px;padding:8px 10px;font-size:13px}
-  .rb.us{border-left-color:var(--us)}
-  .rb .rn{font-weight:700;display:flex;justify-content:space-between;gap:6px}
-  .rb .rr{font-weight:600;color:var(--hud-muted);font-size:12px}
-  .rb .ra{color:var(--orange2);margin:2px 0 4px}
-  [data-theme=light] .rb .ra{color:var(--orange-dk)}
-  .rbl{display:flex;gap:5px}
-  .ball{display:inline-block;width:20px;height:20px;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:inset -3px -4px 6px rgba(0,0,0,.3)}
-  .ball.small{width:16px;height:16px;margin-top:2px}
-  .ball.empty{border-style:dashed;border-color:var(--hud-muted);opacity:.5;background:transparent;box-shadow:none}
-  #hudRight{top:10px;right:10px}
-  #minimap{width:220px;height:220px;border-radius:8px;border:2px solid var(--hud-line);display:block;background:#2a2d33}
-  #hudBottom{bottom:10px;left:10px;font-size:12.5px;font-weight:500;background:var(--hud-bg);padding:7px 12px;border-radius:8px;max-width:50vw}
-  #toasts{position:absolute;top:110px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
-  .toast{background:rgba(19,26,44,.92);color:#fff;padding:8px 16px;border-radius:8px;font-weight:700;font-size:15px;transition:opacity .5s,transform .5s}
-  .toast.good{background:rgba(22,120,60,.94)} .toast.bad{background:rgba(190,20,30,.94)} .toast.info{background:rgba(40,80,190,.94)} .toast.gold{background:rgba(242,138,46,.96);color:#2a1300}
-  #bigmsg{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);font-family:var(--px);font-size:110px;font-weight:700;color:var(--orange);text-shadow:0 6px 0 var(--orange-dk),0 12px 20px rgba(0,0,0,.5);pointer-events:none;white-space:nowrap}
-  #camBar{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;z-index:2}
-  #camBar .grp{display:flex;gap:4px;background:var(--hud-bg);border:2px solid var(--hud-line);border-radius:8px;padding:4px}
-  #camBar button{border:0;border-radius:5px;background:transparent;color:var(--hud-ink);font-size:12.5px;font-weight:600;padding:7px 9px;min-width:34px;min-height:34px}
-  #camBar button:hover{background:rgba(128,128,128,.18)}
-  #camBar button.on{background:var(--orange);color:var(--on-orange)}
-  #camBar .zl{color:var(--hud-muted);font-size:12px;align-self:center;padding:0 4px;min-width:44px;text-align:center}
-  #gameClose{position:absolute;top:10px;right:240px;z-index:3}
-  .overlay{position:absolute;inset:0;background:rgba(8,11,20,.6);display:flex;align-items:center;justify-content:center;z-index:5}
-  .modal{background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:10px;box-shadow:0 6px 0 var(--shadow);padding:22px 26px;width:min(560px,94vw);max-height:92vh;overflow:auto}
-  .modal h2{font-family:var(--px);font-weight:700;margin:0;font-size:26px;color:var(--orange)}
-  .modal .sub{color:var(--muted);margin:4px 0 12px;font-size:14px}
-  .modal .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-  .res{width:100%;border-collapse:collapse;font-size:14.5px}
-  .res th{font-size:13px;color:var(--muted);text-align:right;padding:4px;font-weight:600}
-  .res th:first-child{text-align:left}
-  .res td{padding:6px 4px;border-bottom:1px solid var(--line)}
-  .res td.p{text-align:right;font-weight:700;color:var(--score-red);white-space:nowrap}
-  .res tr.total td{font-family:var(--px);font-size:22px;border-bottom:0}
-  @media (max-width:700px){#minimap{width:130px;height:130px}#robotsBox{width:200px;font-size:12px}#timer{font-size:28px}#scoreRed{font-size:24px}#gameClose{right:150px}#hudBottom{display:none}}
-
   /* ---------- IMPRESIÓN: solo la hoja del plan ---------- */
   @media print{
-    @page{size:letter;margin:10mm}
+    @page{size:letter;margin:9mm}
     html,body,#app{background:#fff !important;color:#000}
-    .top .tbtns,.nav,.noprint,#game,#flash,.foot,#shareBox{display:none !important}
+    .top,.nav,.noprint,#flash,.foot,#shareBox{display:none !important}
     .view{display:none !important} #vPlan{display:block !important}
-    .planGrid{display:block}
-    .panel,.rcard{box-shadow:none;border-color:#999;background:#fff}
-    .sheetGrid{grid-template-columns:260px minmax(0,1fr)} .rcards{grid-template-columns:1fr 1fr}
-    *{color:#000 !important} .rcard{border-top-color:#e8751d !important} .rcard.pa{border-top-color:#0e8fa3 !important}
-    .rsec,.alist{font-size:11.5px} .wrap{padding:0;max-width:none}
+    .planGrid{display:block} .panel{box-shadow:none;border:0;padding:0;background:#fff}
+    *{color:#000 !important;background:transparent !important}
+    table.plan{font-size:10.5px} table.plan th,table.plan td{padding:4px 6px;border-color:#888}
+    table.plan tr{break-inside:avoid} .sheetGrid{grid-template-columns:200px minmax(0,1fr)}
+    .two{grid-template-columns:1fr 1fr;font-size:11px} .alist,.goals{font-size:11px}
+    ul.ck li::before{border-color:#000} .wrap{padding:0;max-width:none}
   }
   @media (prefers-reduced-motion:reduce){.btn:active{transform:none}#flash{transition:none}}
 </style>
@@ -266,10 +235,8 @@
     </header>
     <nav class="nav" aria-label="Sections">
       <button data-view="plan" data-i18n="navPlan"></button>
-      <button data-view="compare" data-i18n="navCompare"></button>
       <button data-view="teams" data-i18n="navTeams"></button>
-      <button data-view="launcher" data-i18n="navLauncher"></button>
-      <button data-view="timer" data-i18n="navTimer"></button>
+      <button data-view="measure" data-i18n="navMeasure"></button>
     </nav>
 
     <!-- ===== PLAN DE MATCH ===== -->
@@ -296,6 +263,8 @@
             <div class="chips" id="paChips"></div>
             <div class="row" style="margin-top:6px"><button class="btn sm" id="btnEditPa" data-i18n="editProfile"></button><button class="btn sm" id="btnNewPa" data-i18n="newPartner"></button></div>
           </div>
+          <label class="lbl" for="mRoles" data-i18n="mRoles"></label>
+          <select id="mRoles"></select>
           <label class="lbl" for="mNotes" data-i18n="mNotes"></label>
           <textarea id="mNotes" rows="3" data-i18n-ph="mNotesPh"></textarea>
           <p class="note" data-i18n="mHint"></p>
@@ -303,41 +272,33 @@
 
         <div class="panel" id="sheet">
           <div class="sheetHead">
-            <div><h2 id="pTitle"></h2><div class="teams" id="pTeams"></div></div>
+            <div><h2 id="pTitle"></h2><div id="pTeams"></div></div>
             <div class="score" id="pScore"></div>
           </div>
           <div class="rp" id="pRp"></div>
+          <div class="actions noprint" style="margin-top:8px;padding-top:8px">
+            <button class="btn go" id="btnPrint" data-i18n="print"></button>
+            <button class="btn" id="btnShare" data-i18n="share"></button>
+          </div>
+          <div id="shareBox" class="hidden noprint"><input id="shareUrl" type="text" readonly aria-label="Link"><p class="note" data-i18n="shareHint"></p></div>
+          <div class="warn noprint" id="pWarn"></div>
+          <table class="plan" id="pTable"></table>
           <div class="sheetGrid">
             <div><canvas id="planMap" width="600" height="600"></canvas><div class="legend" id="pLegend"></div></div>
             <div>
-              <div class="rcards" id="pRobots"></div>
               <h3 data-i18n="secAlliance"></h3>
-              <ul class="alist" id="pAlliance"></ul>
-              <div id="pNotesWrap" class="hidden"><h3 data-i18n="mNotes"></h3><p class="note" id="pNotes" style="white-space:pre-wrap"></p></div>
+              <ul class="alist ck" id="pAlliance"></ul>
+              <h3 data-i18n="secGoals"></h3>
+              <table class="goals" id="pGoals"></table>
             </div>
           </div>
-          <div class="actions noprint">
-            <button class="btn go" id="btnShare" data-i18n="share"></button>
-            <button class="btn" id="btnPrint" data-i18n="print"></button>
-            <button class="btn" id="btnAnim" data-i18n="anim"></button>
-            <span class="note" id="animNote"></span>
+          <div class="two">
+            <div><h3 data-i18n="secIfs"></h3><ul class="alist" id="pIfs"></ul></div>
+            <div><h3 data-i18n="secRules"></h3><ul class="alist" id="pRules"></ul>
+              <div id="pNotesWrap" class="hidden"><h3 data-i18n="mNotes"></h3><p class="note" id="pNotes" style="white-space:pre-wrap"></p></div></div>
           </div>
-          <div id="shareBox" class="hidden noprint"><input id="shareUrl" type="text" readonly aria-label="Link"><p class="note" data-i18n="shareHint"></p></div>
           <p class="note" data-i18n="modelNote"></p>
         </div>
-      </div>
-    </section>
-
-    <!-- ===== COMPARADOR ===== -->
-    <section class="view hidden" id="vCompare">
-      <div class="panel">
-        <h2 data-i18n="cmpTitle"></h2>
-        <p class="note" id="cmpHead"></p>
-        <div class="scroll"><table class="t" id="cmpTable"></table></div>
-        <div class="row" style="margin-top:10px"><button class="btn sm" id="btnBestPlan" data-i18n="useBest"></button></div>
-        <h3 data-i18n="ppmTitle"></h3>
-        <p class="note" data-i18n="ppmNote"></p>
-        <div class="ppm" id="ppm"></div>
       </div>
     </section>
 
@@ -355,8 +316,9 @@
       </div>
     </section>
 
-    <!-- ===== LANZADOR ===== -->
-    <section class="view hidden" id="vLauncher">
+    <!-- ===== MEDIR: cronómetro + lanzador ===== -->
+    <section class="view hidden" id="vMeasure">
+      <p class="note" data-i18n="measureNote"></p>
       <div class="calGrid">
         <div class="panel">
           <h2 data-i18n="calTitle"></h2>
@@ -382,11 +344,7 @@
           <pre id="calCode"></pre>
         </div>
       </div>
-    </section>
-
-    <!-- ===== CRONÓMETRO ===== -->
-    <section class="view hidden" id="vTimer">
-      <div class="timerGrid">
+      <div class="timerGrid" style="margin-top:16px">
         <div class="panel">
           <h2 data-i18n="timerTitle"></h2>
           <label class="lbl" for="tTeam" data-i18n="tTeam"></label>
@@ -429,61 +387,7 @@
 </dialog>
 <div id="flash" role="status" aria-live="polite"></div>
 
-<!-- ===== ANIMACIÓN 3D DEL PLAN ===== -->
-<div id="game" class="hidden">
-  <div id="hudTop" class="hud">
-    <div class="pill"><div class="lab" data-i18n="hudTime"></div><div id="timer">0:30</div><div id="phaseLab">AUTO</div></div>
-    <div class="pill"><div class="lab" data-i18n="hudAlliance"></div><div id="scoreRed">0</div><div id="tipLab" style="font-size:12.5px">TIPS 0</div></div>
-  </div>
-  <div id="robotsBox" class="hud"></div>
-  <div id="hudRight" class="hud"><canvas id="minimap" width="440" height="440"></canvas></div>
-  <button class="btn sm" id="gameClose" data-i18n="closeAnim"></button>
-  <div id="toasts"></div>
-  <div id="bigmsg" class="hud"></div>
-  <div id="camBar">
-    <div class="grp" id="spdGrp"><span class="zl" data-i18n="speedLab"></span><button data-spd="1">1×</button><button data-spd="2">2×</button><button data-spd="4">4×</button></div>
-    <div class="grp" id="camModes">
-      <button data-cam="0" data-i18n="camPilot"></button>
-      <button data-cam="1" data-i18n="camFollow"></button>
-      <button data-cam="2" data-i18n="camTop"></button>
-      <button data-cam="3" data-i18n="camAud"></button>
-    </div>
-    <div class="grp">
-      <button id="zoomOut" aria-label="Zoom out">−</button>
-      <span class="zl" id="zoomLab">100%</span>
-      <button id="zoomIn" aria-label="Zoom in">+</button>
-      <button id="camReset" aria-label="Reset view">⟲</button>
-    </div>
-  </div>
-  <div id="hudBottom" class="hud" data-i18n="hudHelp3d"></div>
-  <div id="pauseOv" class="overlay hidden">
-    <div class="modal" style="max-width:360px;text-align:center">
-      <h2 data-i18n="paused"></h2>
-      <div class="btns" style="flex-direction:column">
-        <button class="btn go" id="btnResume" data-i18n="resume"></button>
-        <button class="btn" id="btnRestart" data-i18n="restart"></button>
-        <button class="btn" id="btnFinish" data-i18n="finish"></button>
-        <button class="btn" id="btnSettings" data-i18n="closeAnim"></button>
-      </div>
-    </div>
-  </div>
-  <div id="resultOv" class="overlay hidden">
-    <div class="modal">
-      <h2 id="resWin"></h2>
-      <div class="sub" id="resSub"></div>
-      <table class="res" id="resTable"></table>
-      <div class="rp" id="rpBox"></div>
-      <p class="note" id="resNote"></p>
-      <div class="btns">
-        <button class="btn go" id="btnAgain" data-i18n="again"></button>
-        <button class="btn" id="btnBack" data-i18n="closeAnim"></button>
-      </div>
-    </div>
-  </div>
-</div>
-
 <script src="i18n.js"></script>
-<script src="sim.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
