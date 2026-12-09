@@ -162,10 +162,12 @@ function initSetup() {
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === b.dataset.tab));
   });
   $('btnDefaults').onclick = () => { try { localStorage.removeItem(STORE_KEY); } catch (e) {} S = loadSettings(); initSetup(); };
-  $('btnStart').onclick = () => { matchStart = null; startGame(); };
+  $('btnStart').onclick = () => { matchStart = null; demo = null; startGame(); };
   $('btnGoPlan').onclick = () => $('planner').scrollIntoView({ behavior: 'smooth' });
   $('btnGoMatch').onclick = () => $('match').scrollIntoView({ behavior: 'smooth' });
-  $('btnTryPlan').onclick = () => { if (plan) matchStart = plan.start; startGame(); };
+  const runDemo = mode => { if (!plan) renderPlan(); matchStart = plan.start; demo = { mode }; startGame(); if (plan.blue) toast(tr('tBlueMirror'), 'info'); };
+  $('btnTryPlan').onclick = () => runDemo('robot');
+  $('btnTryAlliance').onclick = () => runDemo('alliance');
   $('btnTheme').onclick = () => setTheme(theme() === 'light' ? 'dark' : 'light');
   $('btnLang').onclick = () => { I18N.lang = I18N.lang === 'en' ? 'es' : 'en'; initSetup(); };
   refreshSetup();
@@ -469,7 +471,7 @@ function buildRobot(R) {
 let state = null;
 function makeRobot(color, x, y, h, opts) {
   const R = { color, x, y, h, vx: 0, vy: 0, w: 0, held: [], grab: null, place: null, intake: true, fireCd: 0, intakeCd: 0, flowerCd: 0, disabled: false,
-    isPlayer: !!opts.player, isBot: !opts.player, name: opts.name };
+    isPlayer: !!opts.player, isBot: !opts.player, name: opts.name, x0: x, y0: y };
   if (R.isPlayer) {
     R.maxSpeed = S.maxSpeedMs * IN_PER_M; R.accel = S.accelMs * IN_PER_M; R.turnRate = S.turnRate; R.fireDelay = S.fireDelay; R.intakeTime = S.intakeTime; R.placeTime = S.placeTime; R.pickTypes = S.pickTypes;
     R.drive = S.drive; R.intakeMode = S.intakeMode; R.intake = S.intakeMode === 'auto';
@@ -484,10 +486,25 @@ function makeRobot(color, x, y, h, opts) {
 function freshState() {
   const ms0 = matchStart || { x: 9.6, y: 64, h: 0 };
   const robots = [makeRobot('red', ms0.x, ms0.y, ms0.h, { player: true, name: tr('you') })];
+  if (demo) {
+    const me = robots[0];
+    me.cap = { shooter: plan.shooter && !!plan.red.s1, flower: S.plFlower === 'yes', pull: S.plPull === 'yes', floor: S.intakeMode !== 'none',
+      spots: plan.red.s1 ? { A: plan.red.s1, B: plan.red.s2 } : null, useS2: plan.useS2, auto: plan.auto, L: plLaunch() };
+    me.level = { think: 0.2 }; me.intake = true;
+    me.ai = { mode: 'idle', think: 0, goal: null, stuckT: 0, escape: null };
+    if (demo.mode === 'alliance') {
+      const ps = plan.red.pStart || { x: 9.6, y: 112, h: 0 };
+      const mate = makeRobot('red', ps.x, ps.y, ps.h, { name: tr('partner') });
+      const sh = S.plPartner !== 'none';
+      mate.cap = { shooter: sh, flower: true, pull: true, floor: true, spots: null, auto: sh ? 'shoot' : 'park' };
+      robots.push(mate);
+    }
+  } else {
   if (S.bots === 'partner' || S.bots === 'full') robots.push(makeRobot('red', 9.6, 112, 0, { name: tr('partner') }));
   if (S.bots === 'rivals' || S.bots === 'full') {
     robots.push(makeRobot('blue', 134.4, 80, Math.PI, { name: tr('rival', { n: 1 }) }));
     robots.push(makeRobot('blue', 134.4, 34, Math.PI, { name: tr('rival', { n: 2 }) }));
+  }
   }
   return {
     phase: 'idle', t: 0, countdown: 3, settle: 0,
@@ -501,7 +518,7 @@ function freshState() {
     fouls: { red: 0, blue: 0 }, foulLog: { red: [], blue: [] },
     stats: { shots: 0, clear: 0, rim: 0, placed: 0 },
     track: { pts: [], shots: [], picks: [], places: [], dist: 0, idle: 0, own: 0, play: 0, sample: 0, last: null },
-    unlocked: false, preview: true, rpm: 3000,
+    unlocked: false, preview: true, rpm: 3000, autoT: 0, transT: 0, autoScore: null,
   };
 }
 
@@ -553,6 +570,42 @@ function setupMatch() {
   meshes.reserve.red.forEach(m => m.visible = true); meshes.reserve.blue.forEach(m => m.visible = true);
   layoutContainers();
   if (state.robots.some(R => R.isBot)) ['red', 'blue'].forEach(c => ['A', 'B'].forEach(u => getSpots(c, u)));
+  state.robots.forEach(R => { if (R.cap && R.ai) { R.ai.steps = buildAutoSteps(R); R.ai.si = 0; } });
+  if (meshes.planLines) { scene.remove(meshes.planLines.group); meshes.planLines = null; }
+  if (demo && plan) meshes.planLines = buildPlanLines();
+}
+function buildAutoSteps(R) {
+  const c = R.cap, st = [];
+  if (c.auto === 'none') return st;
+  if (c.auto === 'shoot' && c.shooter) {
+    if (c.spots) {
+      st.push({ kind: 'shoot', pt: c.spots.A, up: 'A', single: true });
+      if (c.useS2 && c.spots.B) st.push({ kind: 'shoot', pt: c.spots.B, up: 'B' });
+    } else {
+      const taken = state.robots.filter(o => o !== R && o.cap && o.cap.spots && o.cap.auto === 'shoot').map(o => o.cap.spots.A);
+      const list = getSpots(R.color, 'A').filter(sp => sp.x <= 63 && taken.every(o => dist(o, sp) >= 24));
+      const best = list.reduce((b, sp) => (!b || dist(R, sp) < dist(R, b) ? sp : b), null);
+      if (best) st.push({ kind: 'shoot', pt: best, up: 'A', single: true });
+    }
+  }
+  st.push({ kind: 'park' });
+  return st;
+}
+function buildPlanLines() {
+  const g = new THREE.Group(), P = plan.red;
+  const line = (pts, col) => {
+    if (!pts || pts.length < 2) return;
+    const geo = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p.x - 72, 0.35, p.y - 72)));
+    g.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.9 })));
+  };
+  line(P.end, 0x22c55e); line(P.loop, 0xf97316); line(P.auto, 0xa855f7);
+  [P.s1, P.s2].forEach(sp => {
+    if (!sp) return;
+    const m = new THREE.Mesh(new THREE.RingGeometry(3.2, 4.4, 28), new THREE.MeshBasicMaterial({ color: 0xf28a2e, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2; m.position.set(sp.x - 72, 0.3, sp.y - 72); g.add(m);
+  });
+  scene.add(g);
+  return { isPlan: true, group: g };
 }
 
 function layoutContainers() {
@@ -768,7 +821,7 @@ function updateRobot(R, dt, cmd) {
   });
   clampToWalls(R);
   // recoger POLLEN desde la base de una FLOWER
-  if (!R.disabled && R.intake && R.pickTypes !== 'nectar' && !R.grab && loadCount(R) < MAX_HELD && R.flowerCd <= 0) {
+  if (!R.disabled && R.intake && R.pickTypes !== 'nectar' && !(R.cap && !R.cap.pull) && !R.grab && loadCount(R) < MAX_HELD && R.flowerCd <= 0) {
     const f = nearFlower(R);
     if (f) {
       let b = null;
@@ -927,9 +980,17 @@ function aiThink(R) {
   const saveNectar = timed && t <= 75;
   A.target = null; A.flower = null;
   if (timed && t <= 13) { A.mode = 'park'; A.goal = parkSpot(R); return; }
-  if (timed && t <= 60 && R.held.some(b => b.type === 'nectar')) {
+  if (timed && t <= 60 && R.held.some(b => b.type === 'nectar') && !(R.cap && !R.cap.flower)) {
     const f = pickFlower(R);
     if (f) { A.mode = 'place'; A.flower = f; A.goal = flowerSpot(f); return; }
+  }
+  if (R.cap && !R.cap.shooter) { // sin shooter: recoger y llevar al GARDEN
+    const keepNec = R.cap.flower;
+    const target = loadCount(R) < MAX_HELD ? pickCollect(R, timed && t <= 75 && keepNec) : null;
+    const droppable = R.held.filter(b => !(keepNec && b.type === 'nectar')).length;
+    if (droppable && (A.mode === 'garden' || loadCount(R) >= MAX_HELD || !target || (timed && t <= 22))) { A.mode = 'garden'; A.goal = gardenSpot(R); return; }
+    if (target) { A.mode = 'collect'; A.target = target; A.goal = target.flower ? flowerSpot(target.flower) : { x: target.pos.x, y: target.pos.y, h: null }; return; }
+    A.mode = 'idle'; A.goal = { x: R.color === 'red' ? 30 : 114, y: R.color === 'red' ? 60 : 84, h: null }; return;
   }
   const shootable = R.held.filter(b => !(saveNectar && b.type === 'nectar')).length;
   const target = loadCount(R) < MAX_HELD ? pickCollect(R, saveNectar) : null;
@@ -947,7 +1008,8 @@ function pickCollect(R, saveNectar) {
   const claimed = state.robots.filter(o => o !== R && o.ai && o.ai.target).map(o => o.ai.target.ball || o.ai.target.flower);
   state.balls.forEach(b => {
     if (b.z > 4 || Math.hypot(b.vx, b.vy) > 30 || !canControl(R, b) || claimed.includes(b)) return;
-    if (rectOverlapCircle(GARDEN[R.color], b.x, b.y, b.r + 2)) return; // no sacar puntos de su propio GARDEN
+    if (rectOverlapCircle(GARDEN[R.color], b.x, b.y, b.r + (R.cap ? 14 : 2))) return; // no sacar (ni empujar) puntos de su propio GARDEN
+    if (!canPick(R, b) || (R.cap && !R.cap.floor)) return;
     if (LEG_X.some(lx => Math.abs(b.x - lx) < 3 && b.y > LEG_Y0 - 2 && b.y < LEG_Y1 + 2)) return;
     let s = dist(R, b);
     if (b.type === 'nectar') s -= saveNectar ? 60 : 15;
@@ -955,14 +1017,32 @@ function pickCollect(R, saveNectar) {
     if (s < bs) { bs = s; best = { ball: b, pos: b }; }
   });
   state.flowers.forEach(f => {
-    if (claimed.includes(f)) return;
+    if (claimed.includes(f) || R.pickTypes === 'nectar' || (R.cap && !R.cap.pull)) return;
     if (!f.lower.length && !(f.stack.length && f.stack[0].type === 'pollen')) return;
     const p = flowerSpot(f), s = dist(R, p) + 12;
     if (s < bs) { bs = s; best = { flower: f, pos: p }; }
   });
   return best;
 }
+function spotGoal(R, sp) { return { x: sp.x, y: sp.y, h: sp.h - (R.isPlayer ? S.aimOffset * Math.PI / 180 : 0) }; }
+function gardenSpot(R) { return R.color === 'red' ? { x: 12, y: 144 - ROBOT_HALF - 6, h: Math.PI / 2 } : { x: 132, y: ROBOT_HALF + 6, h: -Math.PI / 2 }; }
+function autoThink(R) {
+  const A = R.ai, st = A.steps || [];
+  while (A.si < st.length) {
+    const s = st[A.si];
+    if (s.kind === 'shoot') {
+      const hive = state.hives[R.color];
+      const pending = state.balls.some(b => b.owner === R && b.shot === 'pending');
+      const need = dist(s.pt, parkSpot(R)) / (R.maxSpeed * 0.6) + 1.5;
+      if ((!R.held.length && !pending) || (!hive.tipping && hive.up !== s.up) || state.autoT < need) { A.si++; continue; }
+      A.mode = 'shoot'; A.goal = spotGoal(R, s.pt); A.spotUp = s.up; A.single = !!s.single; return;
+    }
+    A.mode = 'park'; A.goal = parkSpot(R); return;
+  }
+  A.mode = 'idle'; A.goal = { x: R.x0, y: R.y0, h: null };
+}
 function pickSpot(R, up) {
+  if (R.cap && R.cap.spots && R.cap.spots[up]) return spotGoal(R, R.cap.spots[up]);
   const spots = getSpots(R.color, up); if (!spots.length) return null;
   const A = R.ai;
   if (A.mode === 'shoot' && A.goal && A.spotUp === up && !state.robots.some(o => o !== R && dist(o, A.goal) < 13 && Math.hypot(o.vx, o.vy) < 10)) return { x: A.goal.x, y: A.goal.y, h: A.goal.h };
@@ -1018,7 +1098,9 @@ function aiControl(R, dt) {
   if (A.mode === 'collect' && A.target && A.target.ball && A.target.ball.where !== 'free') A.think = 0;
   if (A.mode === 'collect' && A.target && A.target.flower) { const f = A.target.flower; if (!f.lower.length && !(f.stack.length && f.stack[0].type === 'pollen')) A.think = 0; }
   if (loadCount(R) >= MAX_HELD && A.mode === 'collect') A.think = 0;
-  if (A.think <= 0 || !A.goal) { aiThink(R); A.think = R.level.think * rand(0.8, 1.3); }
+  if (state.phase === 'auto') autoThink(R);
+  else if (A.think <= 0 || !A.goal) { aiThink(R); A.think = R.level.think * rand(0.8, 1.3); }
+  if (R.cap) R.intake = A.mode !== 'garden' && !rectOverlapCircle(GARDEN[R.color], R.x, R.y, ROBOT_HALF + 9);
   if (A.escape) {
     A.escape.t -= dt; if (A.escape.t <= 0) A.escape = null;
     else return { vx: A.escape.vx, vy: A.escape.vy, turn: 0 };
@@ -1046,7 +1128,9 @@ function aiControl(R, dt) {
     const saveNectar = !S.practice && state.t <= 75;
     if (!hive.tipping && hive.up === A.spotUp) {
       if (saveNectar && R.held[0] && R.held[0].type === 'nectar') cycleHeld(R);
-      if (R.held[0] && !(saveNectar && R.held[0].type === 'nectar')) launch(R);
+      const waitShot = state.phase === 'auto' && A.single && state.balls.some(b => b.owner === R && b.shot === 'pending');
+      if (waitShot) { /* en el AUTO: un POLLEN a la vez hasta lograr el TIP */ }
+      else if (R.held[0] && !(saveNectar && R.held[0].type === 'nectar')) launch(R);
       else A.think = 0;
     } else if (hive.up !== A.spotUp && !hive.tipping) A.think = 0;
     if (!R.held.length) A.think = 0;
@@ -1057,7 +1141,13 @@ function aiControl(R, dt) {
     if (i >= 0) placeInFlower(R);
     R.flowerCd = 0.6; A.think = 0;
   }
-  if (A.mode === 'park' && dGoal < 2) return idle;
+  if (A.mode === 'garden' && arrived && R.fireCd <= 0) {
+    const i = R.held.findIndex(b => !(R.cap.flower && b.type === 'nectar'));
+    if (i > 0) { const [b] = R.held.splice(i, 1); R.held.unshift(b); }
+    if (i >= 0) { dropItem(R); R.fireCd = 0.35; } else A.think = 0;
+    if (!R.held.length) A.think = 0;
+  }
+  if ((A.mode === 'park' || (A.mode === 'idle' && state.phase === 'auto')) && dGoal < 2) return idle;
   return cmd;
 }
 
@@ -1104,7 +1194,9 @@ function computeScore() {
   out.red.foulsFor = state.fouls.blue; out.blue.foulsFor = state.fouls.red;
   ['red', 'blue'].forEach(col => {
     const o = out[col];
-    o.total = o.tips * 20 + o.cell * 2 + o.bottom + o.owned + o.garden + o.park + o.foulsFor;
+    const a = state.autoScore && state.autoScore[col];
+    o.leave = a ? a.leave : 0; o.leaveN = a ? a.leaveN : 0; o.autoPark = a ? a.park : 0; o.autoParkN = a ? a.parkN : 0;
+    o.total = o.tips * 20 + o.cell * 2 + o.bottom + o.owned + o.garden + o.park + o.foulsFor + o.leave + o.autoPark;
   });
   return out;
 }
@@ -1351,6 +1443,7 @@ function buildPlan() {
   P.autoPts = Math.round(autoPts); P.telePts = Math.round(telePts); P.total = P.autoPts + P.telePts;
   P.allyTips = allyTips; P.swarmMine = (auto !== 'none' ? 3 + (autoParks ? 5 : 0) : 0) + 5;
   P.acc = acc; P.useS2 = useS2;
+  P.red = { s1, s2, start, pStart, auto: P.map.auto, loop: P.map.loop, end: P.map.end };
   // rotar para la alianza azul
   if (blue) {
     const R = p => (p ? { ...p, ...rot180(p) } : p);
@@ -1459,7 +1552,7 @@ function onAction(code) {
   if (code === 'Equal' || code === 'NumpadAdd') { zoomBy(1 / 1.15); return; }
   if (code === 'Minus' || code === 'NumpadSubtract') { zoomBy(1.15); return; }
   if (code === 'KeyT') { state.preview = !state.preview; return; }
-  if (state.phase !== 'play') return;
+  if (state.phase !== 'play' || demo) return;
   const P = state.player;
   if (code === 'Space') launch(P);
   if (code === 'KeyI') {
@@ -1606,9 +1699,17 @@ let lastPred = null, hudTimer = 0;
 function updateHud() {
   const R = state.player, sc = computeScore();
   const tm = $('timer');
-  tm.textContent = fmtTime(state.t);
-  tm.className = S.practice ? '' : state.t <= 20 ? 'crit' : state.t <= 60 ? 'warn' : '';
-  $('phaseLab').textContent = state.phase === 'countdown' ? tr('phReady') : state.phase === 'settle' || state.phase === 'done' ? tr('phEnd') : S.practice ? tr('phPractice') : state.t <= 60 ? tr('phUnlocked') : 'TELEOP';
+  const inAuto = state.phase === 'auto' || (demo && state.phase === 'countdown');
+  tm.textContent = inAuto ? fmtTime(state.autoT) : fmtTime(state.t);
+  tm.className = S.practice || inAuto || state.phase === 'trans' ? '' : state.t <= 20 ? 'crit' : state.t <= 60 ? 'warn' : '';
+  if (demo) {
+    const A = R.ai || {}, sp = R.cap && R.cap.spots;
+    let act = R.place ? tr('dm_placing') : R.grab ? tr('dm_grab') : tr('dm_' + (A.mode || 'idle'));
+    if (A.mode === 'shoot' && A.goal && sp) act += sp.A && dist(A.goal, sp.A) < 1 ? ' ①' : sp.B && dist(A.goal, sp.B) < 1 ? ' ②' : '';
+    if (state.phase === 'trans') act = tr('phTrans');
+    $('hudBottom').textContent = tr(demo.mode === 'alliance' ? 'demoHudA' : 'demoHud', { act });
+  }
+  $('phaseLab').textContent = inAuto ? 'AUTO' : state.phase === 'trans' ? tr('phTrans') : state.phase === 'countdown' ? tr('phReady') : state.phase === 'settle' || state.phase === 'done' ? tr('phEnd') : S.practice ? tr('phPractice') : state.t <= 60 ? tr('phUnlocked') : 'TELEOP';
   $('scoreRed').textContent = sc.red.total; $('tipLab').textContent = `TIPS ${sc.red.tips}`;
   $('scoreBlue').textContent = sc.blue.total; $('tipLabB').textContent = `TIPS ${sc.blue.tips}`;
   const hb = $('heldBox'); hb.innerHTML = '';
@@ -1678,6 +1779,7 @@ function drawMinimap() {
 // ============================================================ BUCLE PRINCIPAL
 let autopilot = false; // solo para pruebas (__sim.autopilot)
 let lastT = 0, acc = 0, running = false, paused = false, lastBeep = 4;
+let demo = null, demoSpeed = 1; // demo autónoma del plan: { mode: 'robot' | 'alliance' }
 function startGame() {
   $('setup').classList.add('hidden'); $('game').classList.remove('hidden');
   if (!renderer) initThree(); else onResize();
@@ -1691,6 +1793,22 @@ function newMatch() {
   $('toasts').innerHTML = ''; cam.init = false; lastBeep = 4;
   const P = state.player;
   $('hudBottom').textContent = tr('hudHelp', { move: tr(P.drive === 'tank' ? 'helpTank' : 'helpMec'), intake: tr(P.intakeMode === 'auto' ? 'helpAuto' : 'helpHold') });
+  $('spdGrp').classList.toggle('hidden', !demo);
+  if (demo) { state.autoT = 30; cam.mode = 2; setSpeed(demoSpeed); updateCamBar(); }
+}
+function setSpeed(v) { demoSpeed = v; document.querySelectorAll('#spdGrp button').forEach(b => b.classList.toggle('on', +b.dataset.spd === v)); }
+function endAuto() {
+  const sc = { red: { leave: 0, leaveN: 0, park: 0, parkN: 0 }, blue: { leave: 0, leaveN: 0, park: 0, parkN: 0 } };
+  state.robots.forEach(R => {
+    const touching = R.x - ROBOT_HALF < 1.2 || R.x + ROBOT_HALF > 142.8 || R.y - ROBOT_HALF < 1.2 || R.y + ROBOT_HALF > 142.8;
+    if (!touching && Math.hypot(R.x - R.x0, R.y - R.y0) > 3) { sc[R.color].leave += 3; sc[R.color].leaveN++; }
+    if (robotInZone(R, LOAD[R.color])) { sc[R.color].park += 5; sc[R.color].parkN++; }
+  });
+  state.autoScore = sc;
+  const pts = sc.red.leave + sc.red.park + state.hives.red.tips * 20;
+  state.phase = 'trans'; state.transT = 3; state.autoTips = state.hives.red.tips;
+  sfx('buzzer'); $('bigmsg').textContent = tr('autoDone');
+  toast(tr('tAutoEnd', { p: pts }), 'gold');
 }
 function togglePause() {
   if (!state || state.phase === 'done' || $('game').classList.contains('hidden')) return;
@@ -1702,7 +1820,7 @@ function step(dt) {
     const n = Math.ceil(state.countdown);
     if (n !== lastBeep && n > 0) { lastBeep = n; sfx('beep'); }
     $('bigmsg').textContent = n > 0 ? n : tr('go');
-    if (state.countdown <= 0) { state.phase = 'play'; sfx('bell'); setTimeout(() => { if (state.phase === 'play') $('bigmsg').textContent = ''; }, 700); }
+    if (state.countdown <= 0) { state.phase = demo ? 'auto' : 'play'; sfx('bell'); setTimeout(() => { if (state.phase === 'play') $('bigmsg').textContent = ''; }, 700); }
   } else if (state.phase === 'play') {
     if (S.practice) state.t += dt;
     else {
@@ -1711,24 +1829,33 @@ function step(dt) {
       if (before > 20 && state.t <= 20) { sfx('whistle'); toast(tr('t20'), 'gold'); }
       if (state.t <= 0) { state.t = 0; endMatch(); }
     }
+  } else if (state.phase === 'auto') {
+    state.autoT -= dt; if (state.autoT <= 0) { state.autoT = 0; endAuto(); }
+  } else if (state.phase === 'trans') {
+    state.transT -= dt;
+    if (state.transT <= 0) {
+      state.phase = 'play'; state.t = MATCH_TIME; sfx('bell'); $('bigmsg').textContent = tr('go');
+      setTimeout(() => { if (state.phase === 'play') $('bigmsg').textContent = ''; }, 700);
+      state.robots.forEach(R => { if (R.ai) { R.ai.think = 0; R.ai.goal = null; } });
+    }
   } else if (state.phase === 'settle') {
     state.settle -= dt;
     if (state.settle <= 0 && !Object.values(state.hives).some(h => h.tipping)) showResults();
   }
-  if (state.phase === 'play' || state.phase === 'settle') {
-    const playing = state.phase === 'play';
+  if (['play', 'settle', 'auto', 'trans'].includes(state.phase)) {
+    const playing = state.phase === 'play' || state.phase === 'auto';
     state.robots.forEach(R => {
-      const cmd = !playing ? { vx: 0, vy: 0, turn: 0 } : R.isPlayer && !autopilot ? readInput() : aiControl(R, dt);
+      const cmd = !playing ? { vx: 0, vy: 0, turn: 0 } : R.isPlayer && !autopilot && !demo ? readInput() : aiControl(R, dt);
       updateRobot(R, dt, cmd);
     });
     robotCollisions();
-    if (playing) trackStep(dt);
+    if (state.phase === 'play') trackStep(dt);
     updateBalls(dt);
     Object.values(state.hives).forEach(h => updateHive(h, dt));
     state.pendingNectar.forEach(p => p.t -= dt);
     state.pendingNectar.filter(p => p.t <= 0).forEach(p => spawnNectar(p.color));
     state.pendingNectar = state.pendingNectar.filter(p => p.t > 0);
-  } else if (state.phase === 'countdown') readInput();
+  } else if (state.phase === 'countdown' && !demo) readInput();
 }
 function unlockEndgame() {
   state.unlocked = true; sfx('chime');
@@ -1745,6 +1872,7 @@ function showResults() {
   const sc = computeScore(), r = sc.red, b = sc.blue;
   const hasBlueBots = state.robots.some(R => R.color === 'blue');
   const rows = [
+    ...(state.autoScore ? [[tr('rLeave'), `${r.leaveN} → ${r.leave}`, `${b.leaveN} → ${b.leave}`], [tr('rAutoPark'), `${r.autoParkN} → ${r.autoPark}`, `${b.autoParkN} → ${b.autoPark}`]] : []),
     [tr('rTips'), `${r.tips} → ${r.tips * 20}`, `${b.tips} → ${b.tips * 20}`],
     [tr('rCell'), `${r.cell} → ${r.cell * 2}`, `${b.cell} → ${b.cell * 2}`],
     [tr('rBottom'), r.bottom, b.bottom],
@@ -1763,11 +1891,11 @@ function showResults() {
   else { win.textContent = tr('tie', { a: r.total, b: b.total }); win.style.color = 'var(--ink)'; }
   const acc = state.stats.shots ? Math.round(100 * state.stats.clear / state.stats.shots) : 0;
   const botTxt = state.robots.length > 1 ? ` · Bots: ${state.robots.filter(R => R.isBot).map(R => R.name).join(', ')} (${tr('lvl')[S.botLevel] || tr('lvl').normal})` : '';
-  $('resSub').textContent = tr('subStats', { mode: S.practice ? tr('subPractice', { t: fmtTime(state.t) }) : 'TELEOP 2:00', s: state.stats.shots, c: state.stats.clear, p: acc, bots: botTxt });
+  $('resSub').textContent = tr('subStats', { mode: demo ? tr('subDemo', { t: state.autoTips || 0 }) : S.practice ? tr('subPractice', { t: fmtTime(state.t) }) : 'TELEOP 2:00', s: state.stats.shots, c: state.stats.clear, p: acc, bots: botTxt });
   const rp = [
     ['WIN 3 RP', r.total > b.total], ['TIE 1 RP', r.total === b.total],
     ['POLLINATOR 1 RP (≥4 TIPS)', r.tips >= 4], ['POLLINATOR 2 RP (≥7 TIPS)', r.tips >= 7],
-    [tr('rpSwarm'), r.park >= 16],
+    [tr('rpSwarm'), r.park + r.leave + r.autoPark >= 16],
   ];
   $('rpBox').innerHTML = rp.map(([label, on]) => `<span class="${on ? 'on' : ''}">${on ? '✔ ' : ''}${label}</span>`).join('');
   const fl = state.foulLog.red.length ? `<b style="color:var(--score-red)">${tr('redFouls', { f: state.foulLog.red.join(', ') })}</b><br>` : '';
@@ -1913,9 +2041,9 @@ function loop(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (!$('game').classList.contains('hidden') && state) {
     if (!paused && state.phase !== 'done') {
-      acc += dt; const h = 1 / 240; let n = 0;
-      while (acc >= h && n < 20) { step(h); acc -= h; n++; }
-      if (n === 20) acc = 0;
+      acc += dt * (demo ? demoSpeed : 1); const h = 1 / 240, cap = demo ? 20 * demoSpeed : 20; let n = 0;
+      while (acc >= h && n < cap) { step(h); acc -= h; n++; }
+      if (n === cap) acc = 0;
     }
     updateCamera(dt);
     render();
@@ -1927,6 +2055,7 @@ function loop(now) {
 
 // ============================================================ BOTONES
 $('btnResume').onclick = togglePause;
+document.querySelectorAll('#spdGrp button').forEach(b => { b.onclick = () => setSpeed(+b.dataset.spd); });
 $('btnRestart').onclick = () => newMatch();
 $('btnFinish').onclick = finishEarly;
 $('btnSettings').onclick = backToSetup;
