@@ -8,6 +8,9 @@
  */
 (() => {
 'use strict';
+const tr = (k, v) => I18N.t(k, v);
+const theme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+function hc(k) { const L = theme() === 'light'; return { good: L ? '#15803d' : '#4ade80', bad: L ? '#c8102e' : '#f87171', warn: L ? '#b45309' : '#fbbf24', alt: L ? '#b85a14' : '#ffab5c' }[k]; }
 
 // ============================================================ CONSTANTES
 const FIELD = 144;
@@ -127,7 +130,7 @@ function buildForm(containerId, list) {
   const box = $(containerId); box.innerHTML = '';
   list.forEach(p => {
     const f = document.createElement('div'); f.className = 'field';
-    f.innerHTML = `<label>${p.l}</label><div class="row"><input type="range" min="${p.min}" max="${p.max}" step="${p.step}"><input type="number" min="${p.min}" max="${p.max}" step="${p.step}"></div>`;
+    f.innerHTML = `<label>${tr('p_' + p.k)}</label><div class="row"><input type="range" min="${p.min}" max="${p.max}" step="${p.step}"><input type="number" min="${p.min}" max="${p.max}" step="${p.step}"></div>`;
     const [rg, nb] = f.querySelectorAll('input');
     const fill = () => rg.style.setProperty('--p', ((rg.value - p.min) / (p.max - p.min) * 100) + '%');
     rg.value = nb.value = S[p.k]; fill();
@@ -138,6 +141,7 @@ function buildForm(containerId, list) {
   });
 }
 function initSetup() {
+  applyLang();
   buildForm('formLaunch', SPEC.launch);
   buildForm('formRobot', SPEC.robot);
   buildForm('formGame', SPEC.game);
@@ -156,6 +160,8 @@ function initSetup() {
   });
   $('btnDefaults').onclick = () => { try { localStorage.removeItem(STORE_KEY); } catch (e) {} S = loadSettings(); initSetup(); };
   $('btnStart').onclick = startGame;
+  $('btnTheme').onclick = () => setTheme(theme() === 'light' ? 'dark' : 'light');
+  $('btnLang').onclick = () => { I18N.lang = I18N.lang === 'en' ? 'es' : 'en'; initSetup(); };
   refreshSetup();
 }
 
@@ -171,76 +177,91 @@ function flight2D(type) {
   }
   return pts;
 }
+function applyLang() {
+  document.documentElement.lang = I18N.lang;
+  document.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = tr(e.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-title]').forEach(e => { e.title = tr(e.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-alt]').forEach(e => { e.alt = tr(e.dataset.i18nAlt); });
+  $('langTxt').textContent = I18N.lang === 'en' ? 'Español' : 'English';
+  $('btnLang').setAttribute('aria-label', tr('langSwitch'));
+  updateThemeBtn();
+}
+function updateThemeBtn() {
+  const light = theme() === 'light';
+  $('themeIc').textContent = light ? '☾' : '☀';
+  $('themeTxt').textContent = tr(light ? 'themeDark' : 'themeLight');
+}
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('redstoners-theme', t); } catch (e) {}
+  updateThemeBtn(); refreshSetup(); applySceneTheme();
+}
 function renderKeys() {
   const k = s => s.split(' ').map(x => `<kbd>${x}</kbd>`).join('');
+  const tank = S.drive === 'tank';
   const rows = [
-    S.drive === 'tank' ? [k('W S'), 'Avanzar / retroceder (en la dirección del robot)'] : [k('W A S D'), 'Mover respecto a la cámara'],
-    S.drive === 'tank' ? [k('A D') + ' ' + k('Q E'), 'Girar el robot'] : [k('Q E') + ' ' + k('← →'), 'Girar el robot'],
-    [k('Espacio'), 'Lanzar el elemento del frente'],
-    S.intakeMode === 'auto' ? [k('I'), 'Intake encendido / apagado'] : [k('Shift') + ' ' + k('J'), S.intakeMode === 'manual' ? 'Mantener para recoger' : 'Mantener para sacar POLLEN de una FLOWER'],
-    [k('R'), 'Colocar en la FLOWER de enfrente'],
-    [k('G'), 'Soltar un elemento al piso'],
-    [k('Tab'), 'Rotar el orden de la carga'],
-    [k('↑ ↓'), 'RPM ±100 en vivo'],
-    [k('1') + '–' + k('4') + ' ' + k('C'), 'Cámaras: piloto, seguimiento, cenital, público'],
-    ['Rueda · ' + k('+ −'), 'Zoom'],
-    ['Arrastrar', 'Girar la vista (doble clic o ' + k('0') + ' restablece)'],
-    [k('T') + ' ' + k('P'), 'Trayectoria prevista · Pausa'],
+    tank ? [k('W S'), tr('cTankDrive')] : [k('W A S D'), tr('cMecDrive')],
+    tank ? [k('A D') + ' ' + k('Q E'), tr('cTurn')] : [k('Q E') + ' ' + k('← →'), tr('cTurn')],
+    [k(tr('kSpace')), tr('cShoot')],
+    S.intakeMode === 'auto' ? [k('I'), tr('cIntake')] : [k('Shift') + ' ' + k('J'), tr(S.intakeMode === 'manual' ? 'cHold' : 'cHoldFlower')],
+    [k('R'), tr('cPlace')],
+    [k('G'), tr('cDrop')],
+    [k('Tab'), tr('cCycle')],
+    [k('↑ ↓'), tr('cRpm')],
+    [k('1') + '–' + k('4') + ' ' + k('C'), tr('cCams')],
+    [tr('kWheel') + ' · ' + k('+ −'), tr('cZoom')],
+    [tr('kDrag'), tr('cOrbit', { k: k('0') })],
+    [k('T') + ' ' + k('P'), tr('cMisc')],
   ];
   $('keysBox').innerHTML = rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
-  $('padNote').textContent = 'Gamepad: ' + (S.drive === 'tank' ? 'stick izq. ↕ avanzar, stick der. ↔ girar' : 'stick izq. mover, stick der. girar') +
-    ', RT/A lanzar, X colocar, B soltar, Y rotar carga, ' + (S.intakeMode === 'auto' ? 'LB intake on/off' : 'mantener LB/RB para recoger') + ', cruceta ↑↓ RPM y ←→ zoom, Back cámara, Start pausa.';
+  $('padNote').textContent = tr('padNote', { move: tr(tank ? 'padTank' : 'padMec'), intake: tr(S.intakeMode === 'auto' ? 'padAuto' : 'padHold') });
 }
 function cellCenterHeight() { return PIVOT_Z + rotX(HIVE_TILT, 0, 18, 4)[2]; }
 
 function refreshSetup() {
   const v = launchSpeedIn(S.rpm, S.flyD);
-  $('velStat').innerHTML = `<div class="big">${ms(v).toFixed(2)} m/s</div><small>Velocidad de salida de la pieza · ${ftps(v).toFixed(1)} ft/s · v = ½·π·D·RPM/60</small>`;
-  const BOTS_TXT = { none: 'Solo tú', partner: '+ compañero bot', rivals: '+ 2 rivales bot', full: '2 vs 2 con bots' };
-  const INT_TXT = { auto: 'intake automático', manual: 'intake manual', none: 'sin intake de piso' };
-  const lvl = (BOT_LEVELS[S.botLevel] || BOT_LEVELS.normal).label;
+  $('velStat').innerHTML = `<div class="big">${ms(v).toFixed(2)} m/s</div><small>${tr('velSub', { ft: ftps(v).toFixed(1) })}</small>`;
+  const lvl = tr('lvl')[S.botLevel] || tr('lvl').normal;
   $('chips').innerHTML = [
-    `<b>${ms(v).toFixed(2)} m/s</b> de tiro`,
+    `<b>${ms(v).toFixed(2)} m/s</b> ${tr('chipShot')}`,
     `<b>${S.drive === 'tank' ? 'Tank' : 'Mecanum'}</b> · ${S.maxSpeedMs.toFixed(2)} m/s`,
-    INT_TXT[S.intakeMode] || '',
-    `<b>${BOTS_TXT[S.bots]}</b>${S.bots === 'none' ? '' : ' · ' + lvl}`,
-  ].map(t => `<span class="chip">${t}</span>`).join('');
-  $('driveHint').textContent = S.drive === 'tank'
-    ? 'Tank: solo avanza y retrocede en la dirección del robot y gira sobre sí mismo; no se desliza de lado. W/S avanzar, A/D o Q/E girar.'
-    : 'Mecanum: se mueve en cualquier dirección sin girar (strafe) y gira aparte. WASD mover respecto a la cámara, Q/E girar.';
-  $('intakeHint').textContent = { auto: 'El intake está siempre encendido y recoge lo que toca con el frente (I lo apaga o enciende).',
-    manual: 'Solo recoge mientras mantienes Shift o J (gamepad: LB o RB). Útil si tu sistema no recolecta solo.',
-    none: 'Tu robot no puede tomar elementos del piso; solo saca POLLEN de la base de las FLOWERS manteniendo Shift o J.' }[S.intakeMode];
+    tr('chipIntake')[S.intakeMode] || '',
+    `<b>${tr('chipBots')[S.bots]}</b>${S.bots === 'none' ? '' : ' · ' + lvl}`,
+  ].map(x => `<span class="chip">${x}</span>`).join('');
+  $('driveHint').textContent = tr(S.drive === 'tank' ? 'hintTank' : 'hintMecanum');
+  $('intakeHint').textContent = tr('hintIntake')[S.intakeMode];
   renderKeys();
+  const cs = getComputedStyle(document.documentElement), cv = n => cs.getPropertyValue(n).trim();
+  const cGrid = cv('--chart-grid') || '#26305a', cText = cv('--chart-text') || '#9aa6c8', cCell = cv('--chart-cell') || '#4ade80';
   const c = $('chart'), g = c.getContext('2d'), W = c.width, H = c.height;
   const pad = { l: 46, r: 16, t: 14, b: 36 }, maxX = 180, maxZ = 110;
   const X = x => pad.l + x / maxX * (W - pad.l - pad.r), Z = z => H - pad.b - z / maxZ * (H - pad.t - pad.b);
-  g.clearRect(0, 0, W, H); g.font = '12px Inter, system-ui'; g.fillStyle = '#9aa6c8'; g.strokeStyle = '#26305a'; g.lineWidth = 1;
+  g.clearRect(0, 0, W, H); g.font = '12px Inter, system-ui'; g.fillStyle = cText; g.strokeStyle = cGrid; g.lineWidth = 1;
   for (let x = 0; x <= maxX; x += 24) { g.beginPath(); g.moveTo(X(x), Z(0)); g.lineTo(X(x), Z(maxZ)); g.stroke(); g.fillText(x, X(x) - 8, H - pad.b + 16); }
   for (let z = 0; z <= maxZ; z += 12) { g.beginPath(); g.moveTo(X(0), Z(z)); g.lineTo(X(maxX), Z(z)); g.stroke(); g.fillText(z, 12, Z(z) + 4); }
-  g.fillText('distancia horizontal al centro de la CELL (in)', W / 2 - 120, H - 4);
-  g.save(); g.translate(11, H / 2 + 30); g.rotate(-Math.PI / 2); g.fillText('altura (in)', 0, 0); g.restore();
-  const hc = cellCenterHeight();
-  g.strokeStyle = '#4ade80'; g.setLineDash([6, 5]); g.lineWidth = 1.5;
-  g.beginPath(); g.moveTo(X(0), Z(hc)); g.lineTo(X(maxX), Z(hc)); g.stroke(); g.setLineDash([]);
+  g.textAlign = 'center'; g.fillText(tr('axisX'), (pad.l + W - pad.r) / 2, H - 4);
+  g.save(); g.translate(11, H / 2); g.rotate(-Math.PI / 2); g.fillText(tr('axisZ'), 0, 0); g.restore(); g.textAlign = 'left';
+  const hcell = cellCenterHeight();
+  g.strokeStyle = cCell; g.setLineDash([6, 5]); g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(X(0), Z(hcell)); g.lineTo(X(maxX), Z(hcell)); g.stroke(); g.setLineDash([]);
   const notes = [];
-  [['pollen', '#f2c200'], ['nectar', '#ff4a4a']].forEach(([t, col]) => {
-    const pts = flight2D(t);
+  [['pollen', '#e8b800'], ['nectar', '#ff4a4a']].forEach(([type, col]) => {
+    const pts = flight2D(type);
     g.strokeStyle = col; g.lineWidth = 2.5; g.beginPath();
     pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Z(p[1])) : g.moveTo(X(p[0]), Z(p[1]))); g.stroke();
     let apex = 0, cross = null, crossUp = null;
     for (let i = 1; i < pts.length; i++) {
       apex = Math.max(apex, pts[i][1]);
-      if (pts[i - 1][1] < hc && pts[i][1] >= hc && crossUp === null) crossUp = pts[i][0];
-      if (pts[i - 1][1] >= hc && pts[i][1] < hc) cross = pts[i][0];
+      if (pts[i - 1][1] < hcell && pts[i][1] >= hcell && crossUp === null) crossUp = pts[i][0];
+      if (pts[i - 1][1] >= hcell && pts[i][1] < hcell) cross = pts[i][0];
     }
-    if (cross !== null) { g.fillStyle = col; g.fillRect(X(cross) - 5, Z(hc) - 5, 10, 10); }
-    g.fillStyle = '#9aa6c8';
-    const name = PIECES[t].label;
-    if (apex < hc) notes.push(`<b>${name}</b>: no alcanza la altura de la CELL (máx. ${apex.toFixed(0)} in) – sube RPM o ángulo.`);
-    else notes.push(`<b>${name}</b>: cruza la altura de la CELL bajando a ≈ <b>${cross ? cross.toFixed(0) : '–'} in</b> (subiendo a ≈ ${crossUp ? crossUp.toFixed(0) : '–'} in). Altura máx. ${apex.toFixed(0)} in.`);
+    if (cross !== null) { g.fillStyle = col; g.fillRect(X(cross) - 5, Z(hcell) - 5, 10, 10); }
+    g.fillStyle = cText;
+    const name = PIECES[type].label;
+    if (apex < hcell) notes.push(tr('noteLow', { n: name, m: apex.toFixed(0) }));
+    else notes.push(tr('noteCross', { n: name, d: cross ? cross.toFixed(0) : '–', u: crossUp ? crossUp.toFixed(0) : '–', m: apex.toFixed(0) }));
   });
-  $('chartNote').innerHTML = `Centro de la abertura de la CELL hacia arriba: ≈ ${hc.toFixed(1)} in de altura. La abertura mira hacia afuera y hacia arriba (inclinada ${Math.round(90 - HIVE_TILT * 180 / Math.PI)}° respecto al piso). Desde la pared del público hay como máximo ≈ 50 in hasta tu CELL.<br>` + notes.join('<br>');
+  $('chartNote').innerHTML = tr('noteHead', { h: hcell.toFixed(1), a: Math.round(90 - HIVE_TILT * 180 / Math.PI) }) + '<br>' + notes.join('<br>');
 }
 
 // ============================================================ THREE.JS – ESCENA
@@ -293,6 +314,13 @@ function initThree() {
   buildField();
   initCameraControls();
   window.addEventListener('resize', onResize); onResize();
+  applySceneTheme();
+}
+function applySceneTheme() {
+  if (!scene) return;
+  const light = theme() === 'light', bg = light ? 0xd3d9e3 : 0x1b1e24;
+  scene.background.set(bg); scene.fog.color.set(bg);
+  if (meshes.outer) meshes.outer.material.color.set(light ? 0xb3bac7 : 0x2b2e34);
 }
 function onResize() {
   if (!renderer) return;
@@ -316,7 +344,7 @@ function floorTexture() {
 
 function buildField() {
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), mat(0x2b2e34, { roughness: 0.95 }));
-  outer.position.set(72, 72, -0.2); outer.receiveShadow = true; root.add(outer);
+  outer.position.set(72, 72, -0.2); outer.receiveShadow = true; root.add(outer); meshes.outer = outer;
   const ar = new THREE.Mesh(new THREE.PlaneGeometry(54, 97), mat(0xb3192f, { roughness: 0.9, transparent: true, opacity: 0.55 }));
   ar.position.set(-27, 72, -0.1); root.add(ar);
   const ab = new THREE.Mesh(new THREE.PlaneGeometry(54, 97), mat(0x1f4fb3, { roughness: 0.9, transparent: true, opacity: 0.55 }));
@@ -446,11 +474,11 @@ function makeRobot(color, x, y, h, opts) {
   return R;
 }
 function freshState() {
-  const robots = [makeRobot('red', 9.6, 64, 0, { player: true, name: 'Tú' })];
-  if (S.bots === 'partner' || S.bots === 'full') robots.push(makeRobot('red', 9.6, 112, 0, { name: 'Compañero' }));
+  const robots = [makeRobot('red', 9.6, 64, 0, { player: true, name: tr('you') })];
+  if (S.bots === 'partner' || S.bots === 'full') robots.push(makeRobot('red', 9.6, 112, 0, { name: tr('partner') }));
   if (S.bots === 'rivals' || S.bots === 'full') {
-    robots.push(makeRobot('blue', 134.4, 80, Math.PI, { name: 'Rival 1' }));
-    robots.push(makeRobot('blue', 134.4, 34, Math.PI, { name: 'Rival 2' }));
+    robots.push(makeRobot('blue', 134.4, 80, Math.PI, { name: tr('rival', { n: 1 }) }));
+    robots.push(makeRobot('blue', 134.4, 34, Math.PI, { name: tr('rival', { n: 2 }) }));
   }
   return {
     phase: 'idle', t: 0, countdown: 3, settle: 0,
@@ -588,10 +616,10 @@ function updateHive(h, dt) {
   if (k >= 1) {
     h.phi = T.to; h.up = T.oldUp === 'A' ? 'B' : 'A'; h.tipping = null; h.tips++;
     const mine = h.color === state.player.color;
-    toast(mine ? '¡HIVE TIP! +20' : `TIP de la alianza ${ALLIANCE_ES[h.color]} (+20)`, mine ? 'gold' : 'info');
+    toast(mine ? tr('tTipMine') : tr('tTipOther', { a: tr('alliance')[h.color] }), mine ? 'gold' : 'info');
     if (state.reserve[h.color] > 0 && !state.unlocked) {
       state.reserve[h.color]--; queueNectar(h.color, 1.2);
-      if (mine) toast('El HUMAN PLAYER ingresa 1 NECTAR en tu LOADING ZONE', 'info');
+      if (mine) toast(tr('tHuman'), 'info');
     }
     if (cellMass(h.cells[h.up]) >= S.tipMass) startTip(h);
   }
@@ -642,14 +670,14 @@ function nearFlower(R) {
 function placeInFlower(R) {
   if (R.disabled || !R.held.length) return false;
   const f = nearFlower(R);
-  if (!f) { if (R.isPlayer) toast('Acércate de frente a una FLOWER para colocar', ''); return false; }
-  if (f.stack.length >= FLOWER_CAP) { if (R.isPlayer) toast('Esa FLOWER está llena', 'bad'); return false; }
+  if (!f) { if (R.isPlayer) toast(tr('tFaceFlower'), ''); return false; }
+  if (f.stack.length >= FLOWER_CAP) { if (R.isPlayer) toast(tr('tFlowerFull'), 'bad'); return false; }
   const b = R.held.shift(); f.stack.push(b);
   if (R.isPlayer) state.stats.placed++;
   if (b.type === 'nectar' && !S.practice && state.t > 60) {
-    state.fouls[R.color] += 20; state.foulLog[R.color].push('G410 (NECTAR en FLOWER antes de 1:00)');
-    toast(`MAJOR FOUL (G410) de la alianza ${ALLIANCE_ES[R.color]} → +20 al rival`, 'bad'); sfx('foul');
-  } else if (R.isPlayer) toast(`${PIECES[b.type].label} colocado en la FLOWER`, 'good');
+    state.fouls[R.color] += 20; state.foulLog[R.color].push(tr('foulG410'));
+    toast(tr('tFoul', { a: tr('alliance')[R.color] }), 'bad'); sfx('foul');
+  } else if (R.isPlayer) toast(tr('tPlaced', { n: PIECES[b.type].label }), 'good');
   layoutContainers();
   return true;
 }
@@ -739,14 +767,14 @@ function updateBalls(dt) {
         if (hit) {
           const byPlayer = b.owner === player;
           if (hit.res === 'clear') {
-            if (b.shot === 'pending' && byPlayer) { state.stats.clear++; toast(hit.hive.color === player.color ? '¡Entrada limpia!' : 'Entró en la CELL rival', hit.hive.color === player.color ? 'good' : 'bad'); }
+            if (b.shot === 'pending' && byPlayer) { state.stats.clear++; toast(tr(hit.hive.color === player.color ? 'tClean' : 'tRivalCell'), hit.hive.color === player.color ? 'good' : 'bad'); }
             b.shot = 'done'; enterCell(b, hit.hive); if (byPlayer) sfx('score'); continue;
           }
           const s = cellSign(hit.hive.up), n = rotX(hit.hive.phi, 0, s, 0);
           const vn = b.vx * n[0] + b.vy * n[1] + b.vz * n[2];
           b.vx = (b.vx - 2 * vn * n[0]) * 0.4; b.vy = (b.vy - 2 * vn * n[1]) * 0.4; b.vz = (b.vz - 2 * vn * n[2]) * 0.4;
           b.x = px; b.y = py; b.z = pz;
-          if (b.shot === 'pending' && byPlayer) { state.stats.rim++; toast(hit.res === 'rim' ? 'Rebotó en el borde' : 'Golpeó la CELL por fuera', 'bad'); sfx('rim'); }
+          if (b.shot === 'pending' && byPlayer) { state.stats.rim++; toast(tr(hit.res === 'rim' ? 'tRim' : 'tBody'), 'bad'); sfx('rim'); }
           b.shot = 'done';
         }
       }
@@ -779,7 +807,7 @@ function updateBalls(dt) {
         if (R.isPlayer) sfx('pick');
         continue outer;
       }
-      if (!ok && R.isPlayer && R.intakeMode !== 'none' && lx > 0 && Math.abs(ly) < 7.5 && R.intake && !b.warned) { b.warned = true; toast('G408: no puedes controlar NECTAR rival', 'bad'); }
+      if (!ok && R.isPlayer && R.intakeMode !== 'none' && lx > 0 && Math.abs(ly) < 7.5 && R.intake && !b.warned) { b.warned = true; toast(tr('tG408'), 'bad'); }
       if (Math.abs(lx) < ext) {
         const pxx = ext - Math.abs(lx), pyy = ext - Math.abs(ly);
         let nlx = lx, nly = ly;
@@ -1047,7 +1075,7 @@ function onAction(code) {
   if (code === 'Space') launch(P);
   if (code === 'KeyI') {
     if (P.intakeMode === 'auto') P.intake = !P.intake;
-    else toast(P.intakeMode === 'manual' ? 'Intake manual: mantén Shift o J para recoger' : 'Sin intake de piso: mantén Shift o J frente a una FLOWER', 'info');
+    else toast(tr(P.intakeMode === 'manual' ? 'tManual' : 'tNoFloor'), 'info');
   }
   if (code === 'KeyR' || code === 'KeyF') placeInFlower(P);
   if (code === 'KeyG') dropItem(P);
@@ -1107,7 +1135,7 @@ const CAMS = [
 ];
 const cam = { mode: 0, zoom: [1, 1, 1, 1], yaw: [0, 0, 0, 0], pitch: [0, 0, 0, 0], az: 0, init: false };
 let camPos, camLook, camUp;
-function setCam(m) { cam.mode = m; toast('Cámara: ' + CAMS[m].name, 'info'); updateCamBar(); }
+function setCam(m) { cam.mode = m; toast(tr('camToast', { n: tr('camNames')[m] }), 'info'); updateCamBar(); }
 function zoomBy(f) { cam.zoom[cam.mode] = clamp(cam.zoom[cam.mode] * f, 0.3, 2.6); updateCamBar(); }
 function resetView() { cam.zoom[cam.mode] = 1; cam.yaw[cam.mode] = 0; cam.pitch[cam.mode] = 0; updateCamBar(); }
 function updateCamBar() {
@@ -1191,7 +1219,7 @@ function updateHud() {
   const tm = $('timer');
   tm.textContent = fmtTime(state.t);
   tm.className = S.practice ? '' : state.t <= 20 ? 'crit' : state.t <= 60 ? 'warn' : '';
-  $('phaseLab').textContent = state.phase === 'countdown' ? 'PREPARADOS' : state.phase === 'settle' || state.phase === 'done' ? 'FIN' : S.practice ? 'PRÁCTICA' : state.t <= 60 ? 'FLOWERS desbloqueadas' : 'TELEOP';
+  $('phaseLab').textContent = state.phase === 'countdown' ? tr('phReady') : state.phase === 'settle' || state.phase === 'done' ? tr('phEnd') : S.practice ? tr('phPractice') : state.t <= 60 ? tr('phUnlocked') : 'TELEOP';
   $('scoreRed').textContent = sc.red.total; $('tipLab').textContent = `TIPS ${sc.red.tips}`;
   $('scoreBlue').textContent = sc.blue.total; $('tipLabB').textContent = `TIPS ${sc.blue.tips}`;
   const hb = $('heldBox'); hb.innerHTML = '';
@@ -1203,8 +1231,8 @@ function updateHud() {
     hb.appendChild(d);
   }
   const il = $('intakeLab');
-  if (R.intakeMode === 'auto') { il.textContent = R.intake ? 'Auto · ON' : 'Auto · OFF'; il.style.color = R.intake ? '#4ade80' : '#f87171'; }
-  else { il.textContent = (R.intakeMode === 'manual' ? 'Manual · ' : 'Solo FLOWER · ') + (R.intake ? 'recogiendo' : 'Shift/J'); il.style.color = R.intake ? '#4ade80' : '#ffab5c'; }
+  if (R.intakeMode === 'auto') { il.textContent = tr(R.intake ? 'inAutoOn' : 'inAutoOff'); il.style.color = hc(R.intake ? 'good' : 'bad'); }
+  else { il.textContent = tr(R.intakeMode === 'manual' ? 'inManual' : 'inFlower') + (R.intake ? tr('inPicking') : 'Shift/J'); il.style.color = hc(R.intake ? 'good' : 'alt'); }
   $('driveLab').textContent = R.drive === 'tank' ? 'Tank' : 'Mecanum';
   $('spdLab').textContent = ms(Math.hypot(R.vx, R.vy)).toFixed(2) + ' m/s';
   const v = launchSpeedIn(state.rpm, S.flyD);
@@ -1212,11 +1240,11 @@ function updateHud() {
   const oc = openingCenter(state.hives[R.color]);
   $('distLab').textContent = Math.hypot(oc[0] - R.x, oc[1] - R.y).toFixed(0) + ' in';
   const pl = $('predLab');
-  if (!lastPred) { pl.textContent = R.held.length ? '–' : 'sin carga'; pl.style.color = '#fff'; }
-  else if (lastPred.res === 'clear' && lastPred.hiveColor === R.color) { pl.textContent = 'Entrada limpia'; pl.style.color = '#4ade80'; }
-  else if (lastPred.res === 'clear') { pl.textContent = 'CELL rival'; pl.style.color = '#f87171'; }
-  else if (lastPred.res === 'rim') { pl.textContent = 'Borde'; pl.style.color = '#fbbf24'; }
-  else { pl.textContent = 'Fallo'; pl.style.color = '#f87171'; }
+  if (!lastPred) { pl.textContent = R.held.length ? '–' : tr('prNone'); pl.style.color = ''; }
+  else if (lastPred.res === 'clear' && lastPred.hiveColor === R.color) { pl.textContent = tr('prClean'); pl.style.color = hc('good'); }
+  else if (lastPred.res === 'clear') { pl.textContent = tr('prRival'); pl.style.color = hc('bad'); }
+  else if (lastPred.res === 'rim') { pl.textContent = tr('prRim'); pl.style.color = hc('warn'); }
+  else { pl.textContent = tr('prMiss'); pl.style.color = hc('bad'); }
   $('shotLab').textContent = `${state.stats.shots} / ${state.stats.clear}`;
   $('resLab').textContent = state.reserve[R.color];
 }
@@ -1251,7 +1279,7 @@ function drawMinimap() {
     if (R.isPlayer) { g.strokeStyle = '#ffe14d'; g.lineWidth = 1.6; g.strokeRect(-9, -9, 18, 18); }
     g.fillStyle = '#fff'; g.beginPath(); g.moveTo(9, 0); g.lineTo(1, 5); g.lineTo(1, -5); g.fill(); g.restore();
   });
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(255,255,255,.6)'; g.font = `${5 * s}px sans-serif`; g.fillText('PÚBLICO', c.width / 2 - 14 * s, c.height - 1.5 * s);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(255,255,255,.6)'; g.font = `${5 * s}px sans-serif`; g.textAlign = 'center'; g.fillText(tr('audience'), c.width / 2, c.height - 1.5 * s); g.textAlign = 'left';
 }
 
 // ============================================================ BUCLE PRINCIPAL
@@ -1268,8 +1296,7 @@ function newMatch() {
   paused = false; $('pauseOv').classList.add('hidden'); $('resultOv').classList.add('hidden');
   $('toasts').innerHTML = ''; cam.init = false; lastBeep = 4;
   const P = state.player;
-  $('hudBottom').textContent = (P.drive === 'tank' ? 'W/S avanzar · A/D girar' : 'WASD mover · Q/E girar') + ' · Espacio lanzar · ' +
-    (P.intakeMode === 'auto' ? 'I intake' : 'Shift/J recoger') + ' · R colocar · G soltar · Tab carga · ↑↓ RPM · 1‑4/C cámara · rueda zoom · arrastrar vista · T trayectoria · P pausa';
+  $('hudBottom').textContent = tr('hudHelp', { move: tr(P.drive === 'tank' ? 'helpTank' : 'helpMec'), intake: tr(P.intakeMode === 'auto' ? 'helpAuto' : 'helpHold') });
 }
 function togglePause() {
   if (!state || state.phase === 'done' || $('game').classList.contains('hidden')) return;
@@ -1280,14 +1307,14 @@ function step(dt) {
     state.countdown -= dt;
     const n = Math.ceil(state.countdown);
     if (n !== lastBeep && n > 0) { lastBeep = n; sfx('beep'); }
-    $('bigmsg').textContent = n > 0 ? n : '¡YA!';
+    $('bigmsg').textContent = n > 0 ? n : tr('go');
     if (state.countdown <= 0) { state.phase = 'play'; sfx('bell'); setTimeout(() => { if (state.phase === 'play') $('bigmsg').textContent = ''; }, 700); }
   } else if (state.phase === 'play') {
     if (S.practice) state.t += dt;
     else {
       const before = state.t; state.t -= dt;
       if (before > 60 && state.t <= 60) unlockEndgame();
-      if (before > 20 && state.t <= 20) { sfx('whistle'); toast('¡Últimos 20 segundos! Vuelve a tu LOADING ZONE para PARK', 'gold'); }
+      if (before > 20 && state.t <= 20) { sfx('whistle'); toast(tr('t20'), 'gold'); }
       if (state.t <= 0) { state.t = 0; endMatch(); }
     }
   } else if (state.phase === 'settle') {
@@ -1310,46 +1337,46 @@ function step(dt) {
 }
 function unlockEndgame() {
   state.unlocked = true; sfx('chime');
-  toast('1:00 – FLOWERS desbloqueadas. Entra todo el NECTAR restante', 'gold');
+  toast(tr('tUnlock'), 'gold');
   ['red', 'blue'].forEach(col => { for (let i = 0; i < state.reserve[col]; i++) queueNectar(col, 0.8 + i * 0.6); state.reserve[col] = 0; });
 }
 function endMatch() {
   state.phase = 'settle'; state.settle = 2.5; state.robots.forEach(R => R.disabled = true);
-  sfx('buzzer'); $('bigmsg').textContent = 'FIN';
+  sfx('buzzer'); $('bigmsg').textContent = tr('end');
 }
-function finishEarly() { paused = false; $('pauseOv').classList.add('hidden'); state.robots.forEach(R => R.disabled = true); state.phase = 'settle'; state.settle = 1.5; $('bigmsg').textContent = 'FIN'; }
+function finishEarly() { paused = false; $('pauseOv').classList.add('hidden'); state.robots.forEach(R => R.disabled = true); state.phase = 'settle'; state.settle = 1.5; $('bigmsg').textContent = tr('end'); }
 function showResults() {
   state.phase = 'done'; $('bigmsg').textContent = '';
   const sc = computeScore(), r = sc.red, b = sc.blue;
   const hasBlueBots = state.robots.some(R => R.color === 'blue');
   const rows = [
-    ['HIVE TIPS (20 c/u)', `${r.tips} → ${r.tips * 20}`, `${b.tips} → ${b.tips * 20}`],
-    ['Elementos en la CELL hacia arriba (2 c/u)', `${r.cell} → ${r.cell * 2}`, `${b.cell} → ${b.cell * 2}`],
-    ['Bonus NECTAR inferior en FLOWER', r.bottom, b.bottom],
-    ['Elementos en FLOWERS propias (2 c/u)', `${r.ownedN} → ${r.owned}`, `${b.ownedN} → ${b.owned}`],
-    ['Elementos en su GARDEN (1 c/u)', r.garden, b.garden],
-    ['PARK en LOADING ZONE (5 c/u)', `${r.parkN} → ${r.park}`, `${b.parkN} → ${b.park}`],
-    ['Faltas del rival', r.foulsFor, b.foulsFor],
+    [tr('rTips'), `${r.tips} → ${r.tips * 20}`, `${b.tips} → ${b.tips * 20}`],
+    [tr('rCell'), `${r.cell} → ${r.cell * 2}`, `${b.cell} → ${b.cell * 2}`],
+    [tr('rBottom'), r.bottom, b.bottom],
+    [tr('rOwned'), `${r.ownedN} → ${r.owned}`, `${b.ownedN} → ${b.owned}`],
+    [tr('rGarden'), r.garden, b.garden],
+    [tr('rPark'), `${r.parkN} → ${r.park}`, `${b.parkN} → ${b.park}`],
+    [tr('rFouls'), r.foulsFor, b.foulsFor],
   ];
-  $('resTable').innerHTML = '<tr><th>Logro</th><th>Roja</th><th>Azul</th></tr>' +
+  const hd = tr('rHead');
+  $('resTable').innerHTML = `<tr><th>${hd[0]}</th><th>${hd[1]}</th><th>${hd[2]}</th></tr>` +
     rows.map(([a, x, y]) => `<tr><td>${a}</td><td class="p">${x}</td><td class="b">${y}</td></tr>`).join('') +
-    `<tr class="total"><td><b>Total</b></td><td class="p">${r.total}</td><td class="b">${b.total}</td></tr>`;
+    `<tr class="total"><td><b>${tr('total')}</b></td><td class="p">${r.total}</td><td class="b">${b.total}</td></tr>`;
   const win = $('resWin');
-  if (r.total > b.total) { win.textContent = `🏆 Gana la alianza roja (${r.total} – ${b.total})`; win.style.color = '#d6002a'; }
-  else if (r.total < b.total) { win.textContent = `Gana la alianza azul (${b.total} – ${r.total})`; win.style.color = '#1f5fd6'; }
-  else { win.textContent = `Empate (${r.total} – ${b.total})`; win.style.color = '#444'; }
+  if (r.total > b.total) { win.textContent = tr('winRed', { a: r.total, b: b.total }); win.style.color = 'var(--score-red)'; }
+  else if (r.total < b.total) { win.textContent = tr('winBlue', { a: b.total, b: r.total }); win.style.color = 'var(--score-blue)'; }
+  else { win.textContent = tr('tie', { a: r.total, b: b.total }); win.style.color = 'var(--ink)'; }
   const acc = state.stats.shots ? Math.round(100 * state.stats.clear / state.stats.shots) : 0;
-  const botTxt = state.robots.length > 1 ? ` · Bots: ${state.robots.filter(R => R.isBot).map(R => R.name).join(', ')} (${(BOT_LEVELS[S.botLevel] || BOT_LEVELS.normal).label})` : '';
-  $('resSub').textContent = `${S.practice ? 'Modo práctica · ' + fmtTime(state.t) + ' jugados' : 'TELEOP 2:00'} · Tus lanzamientos: ${state.stats.shots}, entradas limpias: ${state.stats.clear} (${acc}%)${botTxt}`;
+  const botTxt = state.robots.length > 1 ? ` · Bots: ${state.robots.filter(R => R.isBot).map(R => R.name).join(', ')} (${tr('lvl')[S.botLevel] || tr('lvl').normal})` : '';
+  $('resSub').textContent = tr('subStats', { mode: S.practice ? tr('subPractice', { t: fmtTime(state.t) }) : 'TELEOP 2:00', s: state.stats.shots, c: state.stats.clear, p: acc, bots: botTxt });
   const rp = [
     ['WIN 3 RP', r.total > b.total], ['TIE 1 RP', r.total === b.total],
     ['POLLINATOR 1 RP (≥4 TIPS)', r.tips >= 4], ['POLLINATOR 2 RP (≥7 TIPS)', r.tips >= 7],
-    ['SWARM RP (LEAVE+PARK ≥16, requiere AUTO)', r.park >= 16],
+    [tr('rpSwarm'), r.park >= 16],
   ];
-  $('rpBox').innerHTML = rp.map(([t, on]) => `<span class="${on ? 'on' : ''}">${on ? '✔ ' : ''}${t}</span>`).join('');
-  const fl = state.foulLog.red.length ? `<b style="color:#d6002a">Faltas rojas: ${state.foulLog.red.join(', ')}.</b><br>` : '';
-  $('resNote').innerHTML = fl + (hasBlueBots ? '' : 'Sin rivales en la arena: la alianza azul solo suma su GARDEN, el NECTAR de su CELL y tus faltas. ') +
-    'Los RP mostrados son de la alianza roja. Solo se simula el TELEOP; los puntos de AUTO no están incluidos.';
+  $('rpBox').innerHTML = rp.map(([label, on]) => `<span class="${on ? 'on' : ''}">${on ? '✔ ' : ''}${label}</span>`).join('');
+  const fl = state.foulLog.red.length ? `<b style="color:var(--score-red)">${tr('redFouls', { f: state.foulLog.red.join(', ') })}</b><br>` : '';
+  $('resNote').innerHTML = fl + (hasBlueBots ? '' : tr('noRivals')) + tr('resNote');
   $('resultOv').classList.remove('hidden'); sfx('chime');
 }
 

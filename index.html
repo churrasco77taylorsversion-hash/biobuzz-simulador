@@ -1,137 +1,165 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BIOBUZZ – Simulador de Match</title>
-<meta name="claude:search" content="Simulador 3D de un match de robótica BIOBUZZ con estética de taller pixel-art y el logo del equipo: configuras el lanzador (ángulo, RPM, flywheel, arrastre, variación), la tracción Mecanum o Tank, el modo de intake y la velocidad del robot, y conduces durante 2 minutos. Recoges POLLEN y NECTAR, los lanzas a la HIVE y colocas en FLOWERS, solo o contra bots, con varias cámaras y zoom; al final ves el puntaje. Parecido a un juego de práctica de FIRST Tech Challenge.">
+<title>Redstoners Biobuzz Season Simulator</title>
+<meta name="claude:search" content="Redstoners Biobuzz Season Simulator: a 3D FIRST Tech Challenge style BIOBUZZ match simulator with the team's pixel-art logo, light and dark modes, and English or Spanish. Set the launcher (angle, RPM, flywheel, drag, spread), Mecanum or Tank drive, intake mode and robot speed, then drive a 2-minute match collecting POLLEN and NECTAR, shooting into the HIVE and placing on FLOWERS, alone or against bots, with several cameras and zoom; the score is shown at the end.">
 <link rel="icon" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600;700&display=swap">
+<script>
+  // tema e idioma antes de pintar, para evitar parpadeo
+  (function(){var d=document.documentElement,t=null,l=null;try{t=localStorage.getItem('redstoners-theme');l=localStorage.getItem('redstoners-lang')}catch(e){}
+  if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';d.dataset.theme=t;d.lang=l==='es'?'es':'en'})();
+</script>
 <style>
 /*
-  VOICE: taller de robótica del equipo, directo y con humor de pixel-art.
-  IDEA: el banco de pruebas del equipo — un tablero de control de un robot, no un formulario de web.
-  PICTURE: el logo pixelado (casco + robot rojo + llave) preside la cabecera; el campo 3D es la pieza central del juego.
-  COLOUR and TYPE: azul marino del contorno del logo como fondo, naranja casco como acento, rojo rubí para la alianza; Pixelify Sans en títulos y cifras, Inter en texto.
-  LAYOUT: cabecera con logo, título y botón de inicio; debajo, panel de ajustes con pestañas a la izquierda y vista del tiro + reglas a la derecha.
+  VOICE: the team's robotics workshop, direct and with a bit of pixel-art humour.
+  IDEA: the Redstoners test bench — a robot control board, not a web form.
+  PICTURE: the pixel logo (hard hat + red robot + wrench) leads the header; the 3D field is the centrepiece of play.
+  COLOUR and TYPE: navy from the logo outline (dark) or warm workshop paper (light), hard-hat orange accent, ruby red for the alliance; Pixelify Sans for titles and numbers, Inter for text.
+  LAYOUT: header with logo, title, theme/language switches and a fixed-width start box; settings in tabs on the left, shot chart and rules on the right.
 */
-  :root{
-    --navy:#131a2c; --navy2:#1b2340; --navy3:#232d50; --line:#2f3a64; --ink:#eef1f8; --muted:#9aa6c8;
-    --orange:#f28a2e; --orange2:#ffab5c; --orange-dk:#b85a14; --ruby:#8e0f16; --red:#ff3b3b; --blue:#4d8bff; --green:#4ade80; --steel:#8b93a7;
-    --px:'Pixelify Sans','Courier New',monospace;
+  :root,[data-theme=dark]{
+    --bg:#131a2c; --panel:#1b2340; --panel2:#232d50; --field:#131a2c; --line:#2f3a64; --ink:#eef1f8; --muted:#9aa6c8;
+    --orange:#f28a2e; --orange2:#ffab5c; --orange-dk:#b85a14; --on-orange:#2a1300; --red:#ff3b3b; --green:#4ade80;
+    --shadow:#0b0f1c; --grid:rgba(255,255,255,.025); --glow:#2a1a2a;
+    --hud-bg:rgba(19,26,44,.86); --hud-line:rgba(47,58,100,.9); --hud-ink:#fff; --hud-muted:#9aa6c8; --hud-shadow:0 1px 2px rgba(0,0,0,.6);
+    --score-red:#ff6b75; --score-blue:#7aa7ff; --rp-on-bg:#123222; --rp-on-line:#1f6b3e;
+    --chart-grid:#26305a; --chart-text:#9aa6c8; --chart-cell:#4ade80;
+    color-scheme:dark;
   }
+  [data-theme=light]{
+    --bg:#f4efe7; --panel:#ffffff; --panel2:#f7f2ea; --field:#fbf8f3; --line:#e0d6c6; --ink:#1c2033; --muted:#5d6377;
+    --orange:#e8751d; --orange2:#f08a35; --orange-dk:#a9510d; --on-orange:#2a1300; --red:#d6142a; --green:#15803d;
+    --shadow:#d9cdb9; --grid:rgba(60,40,10,.045); --glow:#f9dcc4;
+    --hud-bg:rgba(255,255,255,.9); --hud-line:rgba(210,198,180,.95); --hud-ink:#1c2033; --hud-muted:#5d6377; --hud-shadow:none;
+    --score-red:#c8102e; --score-blue:#1f55c8; --rp-on-bg:#dcf5e4; --rp-on-line:#86d1a0;
+    --chart-grid:#ece4d8; --chart-text:#5d6377; --chart-cell:#15803d;
+    --px:'Pixelify Sans','Courier New',monospace;
+    color-scheme:light;
+  }
+  :root{--px:'Pixelify Sans','Courier New',monospace}
   *{box-sizing:border-box;min-width:0}
-  html,body{margin:0;height:100%;font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--navy)}
+  html,body{margin:0;height:100%;font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
   button{font:inherit;cursor:pointer}
   .hidden{display:none !important}
   :focus-visible{outline:2px solid var(--orange2);outline-offset:2px}
 
-  /* ---------- AJUSTES ---------- */
+  /* ---------- SETUP ---------- */
   #setup{position:fixed;inset:0;overflow:auto;z-index:20;
     background:
-      linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px) 0 0/16px 16px,
-      linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px) 0 0/16px 16px,
-      radial-gradient(1200px 500px at 15% -10%,#2a1a2a 0%,transparent 60%),
-      var(--navy)}
+      linear-gradient(var(--grid) 1px,transparent 1px) 0 0/16px 16px,
+      linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/16px 16px,
+      radial-gradient(1200px 500px at 15% -10%,var(--glow) 0%,transparent 60%),
+      var(--bg)}
   .wrap{max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,32px)}
-  .hero{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:clamp(14px,3vw,32px);align-items:center;margin-bottom:22px}
-  .hero img{width:clamp(96px,12vw,150px);image-rendering:pixelated;filter:drop-shadow(0 6px 0 rgba(0,0,0,.35))}
-  .hero h1{font-family:var(--px);font-weight:700;font-size:clamp(38px,6vw,64px);line-height:1;margin:0;color:var(--orange);text-shadow:0 4px 0 var(--orange-dk),0 8px 0 rgba(0,0,0,.35)}
-  .hero .sub{font-family:var(--px);font-size:clamp(17px,2vw,22px);color:var(--ink);margin:10px 0 6px}
+  .topbar{display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px}
+  .tbtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:150px;min-height:38px;border:2px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-size:13.5px;font-weight:600;box-shadow:0 3px 0 var(--shadow);white-space:nowrap}
+  .tbtn:hover{border-color:var(--orange)}
+  .tbtn .ic{font-size:16px;line-height:1}
+  .hero{display:grid;grid-template-columns:auto minmax(0,1fr) 300px;gap:clamp(14px,3vw,32px);align-items:center;margin-bottom:22px}
+  .hero img{width:clamp(96px,12vw,150px);image-rendering:pixelated;filter:drop-shadow(0 6px 0 rgba(0,0,0,.25))}
+  .hero h1{margin:0;font-family:var(--px);font-weight:700;line-height:.95}
+  .hero h1 .t1{display:block;font-size:clamp(40px,6.4vw,70px);color:var(--orange);text-shadow:0 4px 0 var(--orange-dk),0 8px 0 rgba(0,0,0,.22)}
+  .hero h1 .t2{display:block;font-size:clamp(20px,2.7vw,30px);color:var(--ink);margin-top:10px;letter-spacing:.02em}
+  .hero .sub{font-family:var(--px);font-size:17px;color:var(--orange-dk);margin:8px 0 6px}
+  [data-theme=dark] .hero .sub{color:var(--orange2)}
   .hero p{margin:0;color:var(--muted);max-width:60ch;font-size:15px}
-  .startBox{display:flex;flex-direction:column;gap:10px;align-items:stretch}
-  .btn{border:2px solid var(--line);border-radius:6px;padding:10px 16px;font-weight:700;background:var(--navy3);color:var(--ink);min-height:44px;box-shadow:0 3px 0 #0b0f1c}
-  .btn:hover{background:#2a3560}
-  .btn:active{transform:translateY(2px);box-shadow:0 1px 0 #0b0f1c}
-  .btn.go{font-family:var(--px);font-size:24px;padding:14px 28px;background:var(--orange);border-color:var(--orange-dk);color:#2a1300;box-shadow:0 5px 0 var(--orange-dk),0 9px 0 rgba(0,0,0,.35)}
+  .startBox{display:flex;flex-direction:column;gap:10px;align-items:stretch;width:300px}
+  .btn{border:2px solid var(--line);border-radius:6px;padding:10px 16px;font-weight:700;background:var(--panel2);color:var(--ink);min-height:44px;box-shadow:0 3px 0 var(--shadow)}
+  .btn:hover{border-color:var(--orange)}
+  .btn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--shadow)}
+  .btn.go{font-family:var(--px);font-size:24px;padding:14px 20px;background:var(--orange);border-color:var(--orange-dk);color:var(--on-orange);box-shadow:0 5px 0 var(--orange-dk),0 9px 0 rgba(0,0,0,.2)}
   .btn.go:hover{background:var(--orange2)}
-  .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-  .chip{font-size:12.5px;font-weight:600;color:var(--muted);background:var(--navy2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;min-height:62px}
+  .chip{font-size:12.5px;font-weight:600;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
   .chip b{color:var(--ink)}
-  @media (max-width:820px){.hero{grid-template-columns:auto minmax(0,1fr)}.startBox{grid-column:1/-1}.chips{justify-content:flex-start}}
+  @media (max-width:860px){.hero{grid-template-columns:auto minmax(0,1fr)}.startBox{grid-column:1/-1;width:auto}}
 
   .layout{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:18px;align-items:start}
   @media (max-width:960px){.layout{grid-template-columns:minmax(0,1fr)}}
-  .panel{background:var(--navy2);border:2px solid var(--line);border-radius:8px;box-shadow:0 4px 0 #0b0f1c;padding:18px}
-  .panel+.panel{margin-top:18px}
+  .panel{background:var(--panel);border:2px solid var(--line);border-radius:8px;box-shadow:0 4px 0 var(--shadow);padding:18px}
   .panel h2{font-family:var(--px);font-weight:500;font-size:21px;margin:0 0 12px;color:var(--ink)}
-  .tabs{display:flex;gap:4px;margin:-18px -18px 16px;padding:8px 8px 0;background:var(--navy3);border-bottom:2px solid var(--line);border-radius:6px 6px 0 0}
+  .tabs{display:flex;gap:4px;margin:-18px -18px 16px;padding:8px 8px 0;background:var(--panel2);border-bottom:2px solid var(--line);border-radius:6px 6px 0 0}
   .tabs button{flex:1;border:0;background:transparent;color:var(--muted);font-family:var(--px);font-size:18px;padding:10px 6px;border-radius:6px 6px 0 0;min-height:44px}
-  .tabs button.on{background:var(--navy2);color:var(--orange);box-shadow:inset 0 3px 0 var(--orange)}
+  .tabs button.on{background:var(--panel);color:var(--orange-dk);box-shadow:inset 0 3px 0 var(--orange)}
+  [data-theme=dark] .tabs button.on{color:var(--orange)}
   .tab{display:none}.tab.on{display:block}
   .field{margin-bottom:14px}
   .field label,.lbl{display:block;font-size:13.5px;font-weight:600;margin-bottom:6px;color:var(--ink)}
   .field .row{display:flex;gap:10px;align-items:center}
-  .field input[type=number]{width:82px;padding:7px 8px;border:2px solid var(--line);border-radius:6px;background:var(--navy);color:var(--ink);font:inherit;font-size:16px;font-variant-numeric:tabular-nums}
+  .field input[type=number]{width:82px;padding:7px 8px;border:2px solid var(--line);border-radius:6px;background:var(--field);color:var(--ink);font:inherit;font-size:16px;font-variant-numeric:tabular-nums}
   input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:22px;background:transparent}
   input[type=range]::-webkit-slider-runnable-track{height:6px;background:linear-gradient(90deg,var(--orange) var(--p,50%),var(--line) var(--p,50%));border-radius:3px}
   input[type=range]::-moz-range-track{height:6px;background:var(--line);border-radius:3px}
   input[type=range]::-moz-range-progress{height:6px;background:var(--orange);border-radius:3px}
-  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-6px;background:var(--orange2);border:3px solid #2a1300;border-radius:3px}
-  input[type=range]::-moz-range-thumb{width:14px;height:14px;background:var(--orange2);border:3px solid #2a1300;border-radius:3px}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-6px;background:var(--orange2);border:3px solid var(--on-orange);border-radius:3px}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;background:var(--orange2);border:3px solid var(--on-orange);border-radius:3px}
   .seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
   .seg label{flex:1 1 0;min-width:110px;cursor:pointer}
   .seg input{position:absolute;opacity:0;pointer-events:none}
-  .seg span{display:block;text-align:center;padding:9px 8px;border:2px solid var(--line);border-radius:6px;background:var(--navy);color:var(--muted);font-size:14px;font-weight:600;min-height:44px;display:flex;align-items:center;justify-content:center;line-height:1.2}
-  .seg input:checked+span{border-color:var(--orange);color:#2a1300;background:var(--orange)}
+  .seg span{padding:9px 8px;border:2px solid var(--line);border-radius:6px;background:var(--field);color:var(--muted);font-size:14px;font-weight:600;min-height:44px;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.2}
+  .seg input:checked+span{border-color:var(--orange-dk);color:var(--on-orange);background:var(--orange)}
   .seg input:focus-visible+span{outline:2px solid var(--orange2);outline-offset:2px}
-  .hint{font-size:13px;color:var(--muted);margin:2px 0 14px;line-height:1.45}
+  .hint{font-size:13px;color:var(--muted);margin:2px 0 14px;line-height:1.45;min-height:4.4em}
   .check{display:flex;gap:10px;align-items:center;font-size:14.5px;margin:10px 0;min-height:32px}
-  .check input{accent-color:var(--orange);width:18px;height:18px}
-  .stat{background:var(--navy);border:2px dashed var(--orange-dk);border-radius:8px;padding:12px 14px;margin-top:6px}
-  .stat .big{font-family:var(--px);font-size:26px;color:var(--orange);line-height:1.1}
+  .check input{accent-color:var(--orange);width:18px;height:18px;flex:none}
+  .stat{background:var(--field);border:2px dashed var(--orange-dk);border-radius:8px;padding:12px 14px;margin-top:6px}
+  .stat .big{font-family:var(--px);font-size:26px;color:var(--orange-dk);line-height:1.1}
+  [data-theme=dark] .stat .big{color:var(--orange)}
   .stat small{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}
-  canvas#chart{width:100%;height:auto;display:block;border-radius:6px;background:var(--navy)}
+  canvas#chart{width:100%;height:auto;display:block;border-radius:6px;background:var(--field)}
   .legend{display:flex;gap:16px;font-size:13px;color:var(--muted);margin:10px 0 4px;flex-wrap:wrap}
   .dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
   .note{font-size:13px;color:var(--muted);line-height:1.55}
   .note b{color:var(--ink)}
-  .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+  .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:18px}
   @media (max-width:700px){.split{grid-template-columns:minmax(0,1fr)}}
-  .split .panel+.panel{margin-top:0}
   .keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px;font-size:13.5px;align-items:center}
-  kbd{background:var(--navy);border:1px solid var(--line);border-bottom-width:3px;border-radius:4px;padding:1px 6px;font:600 12px Inter,system-ui,sans-serif;color:var(--ink);white-space:nowrap}
+  kbd{background:var(--field);border:1px solid var(--line);border-bottom-width:3px;border-radius:4px;padding:1px 6px;font:600 12px Inter,system-ui,sans-serif;color:var(--ink);white-space:nowrap}
   .pts{width:100%;border-collapse:collapse;font-size:13.5px}
   .pts td{padding:6px 0;border-bottom:1px solid var(--line)}
-  .pts td:last-child{text-align:right;font-family:var(--px);font-size:17px;color:var(--orange);white-space:nowrap;padding-left:10px}
+  .pts td:last-child{text-align:right;font-family:var(--px);font-size:17px;color:var(--orange-dk);white-space:nowrap;padding-left:10px}
+  [data-theme=dark] .pts td:last-child{color:var(--orange)}
 
-  /* ---------- JUEGO ---------- */
+  /* ---------- GAME ---------- */
   #game{position:fixed;inset:0;background:#15171c}
   #game canvas.three{display:block}
-  .hud{position:absolute;pointer-events:none;color:#fff;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.6)}
-  .pill{background:rgba(19,26,44,.86);border:2px solid rgba(47,58,100,.9);border-radius:8px;padding:8px 14px;text-align:center;box-shadow:0 3px 0 rgba(0,0,0,.35)}
-  .pill .lab{font-size:11.5px;font-weight:600;color:var(--muted)}
+  .hud{position:absolute;pointer-events:none;color:var(--hud-ink);font-weight:600;text-shadow:var(--hud-shadow)}
+  .pill{background:var(--hud-bg);border:2px solid var(--hud-line);border-radius:8px;padding:8px 14px;text-align:center;box-shadow:0 3px 0 rgba(0,0,0,.25)}
+  .pill .lab{font-size:11.5px;font-weight:600;color:var(--hud-muted)}
   #hudTop{top:10px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:stretch}
-  #hudTop img{width:56px;image-rendering:pixelated;align-self:center;filter:drop-shadow(0 3px 0 rgba(0,0,0,.4))}
+  #hudTop img{width:56px;image-rendering:pixelated;align-self:center;filter:drop-shadow(0 3px 0 rgba(0,0,0,.35))}
   #timer{font-family:var(--px);font-size:36px;font-variant-numeric:tabular-nums;line-height:1.05}
-  #timer.warn{color:#ffcc33} #timer.crit{color:var(--red)}
+  #timer.warn{color:#e0a000} #timer.crit{color:var(--red)}
   #scoreRed,#scoreBlue{font-family:var(--px);font-size:32px;font-variant-numeric:tabular-nums;line-height:1.1}
-  #scoreRed{color:#ff6b75} #scoreBlue{color:#7aa7ff}
-  #phaseLab{font-size:12.5px;margin-top:2px;color:var(--orange2)}
-  #hudLeft{top:10px;left:10px;width:270px}
+  #scoreRed{color:var(--score-red)} #scoreBlue{color:var(--score-blue)}
+  #phaseLab{font-size:12.5px;margin-top:2px;color:var(--orange)}
+  #hudLeft{top:10px;left:10px;width:280px}
   #hudLeft .pill{text-align:left;margin-bottom:8px}
   .held{display:flex;gap:7px;margin-top:6px;min-height:30px;align-items:center}
-  .ball{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:inset -4px -5px 7px rgba(0,0,0,.3)}
+  .ball{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:inset -4px -5px 7px rgba(0,0,0,.3),0 0 0 1px rgba(0,0,0,.25)}
   .ball.small{width:21px;height:21px}
-  .ball.empty{border-style:dashed;border-color:rgba(255,255,255,.3);background:transparent;box-shadow:none}
+  .ball.empty{border-style:dashed;border-color:var(--hud-muted);opacity:.5;background:transparent;box-shadow:none}
   .kv{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin:3px 0;font-weight:500}
   .kv b{font-variant-numeric:tabular-nums;text-align:right}
   #hudRight{top:10px;right:10px}
-  #minimap{width:220px;height:220px;border-radius:8px;border:2px solid rgba(47,58,100,.9);display:block;background:#2a2d33}
-  #hudBottom{bottom:10px;left:50%;transform:translateX(-50%);font-size:12.5px;font-weight:500;background:rgba(19,26,44,.82);padding:7px 14px;border-radius:8px;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis}
+  #minimap{width:220px;height:220px;border-radius:8px;border:2px solid var(--hud-line);display:block;background:#2a2d33}
+  #hudBottom{bottom:10px;left:50%;transform:translateX(-50%);font-size:12.5px;font-weight:500;background:var(--hud-bg);padding:7px 14px;border-radius:8px;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis}
   #toasts{position:absolute;top:110px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
   .toast{background:rgba(19,26,44,.92);color:#fff;padding:8px 16px;border-radius:8px;font-weight:700;font-size:15px;transition:opacity .5s,transform .5s;border:2px solid rgba(255,255,255,.08)}
   .toast.good{background:rgba(22,120,60,.94)} .toast.bad{background:rgba(190,20,30,.94)} .toast.info{background:rgba(40,80,190,.94)} .toast.gold{background:rgba(242,138,46,.96);color:#2a1300}
-  #bigmsg{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);font-family:var(--px);font-size:120px;font-weight:700;color:var(--orange);text-shadow:0 6px 0 var(--orange-dk),0 12px 20px rgba(0,0,0,.6);pointer-events:none}
+  #bigmsg{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);font-family:var(--px);font-size:120px;font-weight:700;color:var(--orange);text-shadow:0 6px 0 var(--orange-dk),0 12px 20px rgba(0,0,0,.5);pointer-events:none}
   #camBar{position:absolute;right:10px;bottom:52px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;z-index:2}
-  #camBar .grp{display:flex;gap:4px;background:rgba(19,26,44,.86);border:2px solid rgba(47,58,100,.9);border-radius:8px;padding:4px}
-  #camBar button{border:0;border-radius:5px;background:transparent;color:#dfe3ea;font-size:12.5px;font-weight:600;padding:7px 9px;min-width:34px;min-height:32px}
-  #camBar button:hover{background:rgba(255,255,255,.1)}
-  #camBar button.on{background:var(--orange);color:#2a1300}
-  #camBar .zl{color:var(--muted);font-size:12px;align-self:center;padding:0 4px;min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
-  .overlay{position:absolute;inset:0;background:rgba(8,11,20,.68);display:flex;align-items:center;justify-content:center;z-index:5}
-  .modal{background:var(--navy2);color:var(--ink);border:2px solid var(--line);border-radius:10px;box-shadow:0 6px 0 #0b0f1c;padding:22px 26px;min-width:300px;max-width:640px;width:92vw;max-height:92vh;overflow:auto}
+  #camBar .grp{display:flex;gap:4px;background:var(--hud-bg);border:2px solid var(--hud-line);border-radius:8px;padding:4px}
+  #camBar button{border:0;border-radius:5px;background:transparent;color:var(--hud-ink);font-size:12.5px;font-weight:600;padding:7px 9px;min-width:34px;min-height:32px}
+  #camBar button:hover{background:rgba(128,128,128,.18)}
+  #camBar button.on{background:var(--orange);color:var(--on-orange)}
+  #camBar .zl{color:var(--hud-muted);font-size:12px;align-self:center;padding:0 4px;min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+  .overlay{position:absolute;inset:0;background:rgba(8,11,20,.6);display:flex;align-items:center;justify-content:center;z-index:5}
+  .modal{background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:10px;box-shadow:0 6px 0 var(--shadow);padding:22px 26px;min-width:300px;max-width:640px;width:92vw;max-height:92vh;overflow:auto}
   .modal h2{font-family:var(--px);font-weight:700;margin:0;font-size:28px;color:var(--orange)}
   .mhead{display:flex;gap:14px;align-items:center;margin-bottom:6px}
   .mhead img{width:60px;image-rendering:pixelated}
@@ -141,41 +169,45 @@
   .res th{font-size:13px;color:var(--muted);text-align:right;padding:4px;font-weight:600}
   .res th:first-child{text-align:left}
   .res td{padding:7px 4px;border-bottom:1px solid var(--line)}
-  .res td.p{text-align:right;font-weight:700;color:#ff7b84;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .res td.b{text-align:right;font-weight:700;color:#8bb2ff;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .res td.p{text-align:right;font-weight:700;color:var(--score-red);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .res td.b{text-align:right;font-weight:700;color:var(--score-blue);font-variant-numeric:tabular-nums;white-space:nowrap}
   .res tr.total td{font-family:var(--px);font-size:24px;border-bottom:0;padding-top:12px}
   .winner{font-family:var(--px);font-size:22px;margin:4px 0 8px}
   .rp{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 6px}
-  .rp span{padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--navy);border:1px solid var(--line);color:var(--muted)}
-  .rp span.on{background:#123222;border-color:#1f6b3e;color:var(--green)}
+  .rp span{padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--field);border:1px solid var(--line);color:var(--muted)}
+  .rp span.on{background:var(--rp-on-bg);border-color:var(--rp-on-line);color:var(--green)}
   @media (max-width:700px){#camBar{bottom:46px}#hudLeft{width:205px;font-size:12px}#minimap{width:140px;height:140px}#hudTop img{display:none}#timer{font-size:28px}#scoreRed,#scoreBlue{font-size:24px}}
   @media (prefers-reduced-motion:reduce){.btn:active{transform:none}}
 </style>
 </head>
 <body>
 
-<!-- ======================= AJUSTES ======================= -->
+<!-- ======================= SETUP ======================= -->
 <div id="setup">
   <div class="wrap">
+    <div class="topbar">
+      <button class="tbtn" id="btnTheme"><span class="ic" id="themeIc">☀</span><span id="themeTxt"></span></button>
+      <button class="tbtn" id="btnLang"><span class="ic">🌐</span><span id="langTxt"></span></button>
+    </div>
     <header class="hero">
-      <img src="logo.png" alt="Logo del equipo: robot rojo con casco naranja y llave">
+      <img src="logo.png" data-i18n-alt="logoAlt" alt="">
       <div>
-        <h1>BIOBUZZ</h1>
-        <div class="sub">Simulador de match · TELEOP 2:00</div>
-        <p>Arma tu robot en el banco de pruebas, conduce los 2 minutos del match y mira cuántos puntos hace tu alianza.</p>
+        <h1><span class="t1">Redstoners</span><span class="t2">Biobuzz Season Simulator</span></h1>
+        <div class="sub" data-i18n="heroSub"></div>
+        <p data-i18n="heroP"></p>
       </div>
       <div class="startBox">
-        <button class="btn go" id="btnStart">▶ Iniciar match</button>
+        <button class="btn go" id="btnStart" data-i18n="start"></button>
         <div class="chips" id="chips"></div>
       </div>
     </header>
 
     <div class="layout">
-      <section class="panel" aria-label="Ajustes">
+      <section class="panel">
         <div class="tabs" role="tablist">
-          <button class="on" data-tab="tLaunch" role="tab">Lanzador</button>
-          <button data-tab="tRobot" role="tab">Robot</button>
-          <button data-tab="tGame" role="tab">Partida</button>
+          <button class="on" data-tab="tLaunch" role="tab" data-i18n="tabLaunch"></button>
+          <button data-tab="tRobot" role="tab" data-i18n="tabRobot"></button>
+          <button data-tab="tGame" role="tab" data-i18n="tabGame"></button>
         </div>
 
         <div class="tab on" id="tLaunch">
@@ -184,73 +216,73 @@
         </div>
 
         <div class="tab" id="tRobot">
-          <span class="lbl">Tracción</span>
-          <div class="seg" role="radiogroup" aria-label="Tracción">
+          <span class="lbl" data-i18n="lblDrive"></span>
+          <div class="seg" role="radiogroup">
             <label><input type="radio" name="drive" value="mecanum"><span>Mecanum Drive</span></label>
             <label><input type="radio" name="drive" value="tank"><span>Tank Drive</span></label>
           </div>
           <p class="hint" id="driveHint"></p>
-          <span class="lbl">Recolección (intake)</span>
-          <div class="seg" role="radiogroup" aria-label="Recolección">
-            <label><input type="radio" name="intakeMode" value="auto"><span>Automática</span></label>
-            <label><input type="radio" name="intakeMode" value="manual"><span>Manual (mantener tecla)</span></label>
-            <label><input type="radio" name="intakeMode" value="none"><span>Sin recoger del piso</span></label>
+          <span class="lbl" data-i18n="lblIntake"></span>
+          <div class="seg" role="radiogroup">
+            <label><input type="radio" name="intakeMode" value="auto"><span data-i18n="intakeAuto"></span></label>
+            <label><input type="radio" name="intakeMode" value="manual"><span data-i18n="intakeManual"></span></label>
+            <label><input type="radio" name="intakeMode" value="none"><span data-i18n="intakeNone"></span></label>
           </div>
           <p class="hint" id="intakeHint"></p>
           <div id="formRobot"></div>
         </div>
 
         <div class="tab" id="tGame">
-          <span class="lbl">Bots en la arena</span>
-          <div class="seg" role="radiogroup" aria-label="Bots">
-            <label><input type="radio" name="bots" value="none"><span>Solo tú</span></label>
-            <label><input type="radio" name="bots" value="partner"><span>+ Compañero</span></label>
-            <label><input type="radio" name="bots" value="rivals"><span>+ 2 rivales</span></label>
-            <label><input type="radio" name="bots" value="full"><span>2 vs 2</span></label>
+          <span class="lbl" data-i18n="lblBots"></span>
+          <div class="seg" role="radiogroup">
+            <label><input type="radio" name="bots" value="none"><span data-i18n="botsNone"></span></label>
+            <label><input type="radio" name="bots" value="partner"><span data-i18n="botsPartner"></span></label>
+            <label><input type="radio" name="bots" value="rivals"><span data-i18n="botsRivals"></span></label>
+            <label><input type="radio" name="bots" value="full"><span data-i18n="botsFull"></span></label>
           </div>
-          <span class="lbl" style="margin-top:12px">Nivel de los bots</span>
-          <div class="seg" role="radiogroup" aria-label="Nivel">
-            <label><input type="radio" name="level" value="easy"><span>Fácil</span></label>
-            <label><input type="radio" name="level" value="normal"><span>Normal</span></label>
-            <label><input type="radio" name="level" value="hard"><span>Difícil</span></label>
+          <span class="lbl" style="margin-top:12px" data-i18n="lblLevel"></span>
+          <div class="seg" role="radiogroup">
+            <label><input type="radio" name="level" value="easy"><span data-i18n="lvlEasy"></span></label>
+            <label><input type="radio" name="level" value="normal"><span data-i18n="lvlNormal"></span></label>
+            <label><input type="radio" name="level" value="hard"><span data-i18n="lvlHard"></span></label>
           </div>
           <div style="height:10px"></div>
           <div id="formGame"></div>
-          <label class="check"><input type="checkbox" id="optPreview"> Mostrar trayectoria prevista (ayuda de puntería)</label>
-          <label class="check"><input type="checkbox" id="optPractice"> Modo práctica (sin límite de tiempo)</label>
-          <p class="hint">La masa para el TIP no está en el manual: ajústala según tus pruebas.</p>
-          <button class="btn" id="btnDefaults">Restablecer todos los ajustes</button>
+          <label class="check"><input type="checkbox" id="optPreview"><span data-i18n="optPreview"></span></label>
+          <label class="check"><input type="checkbox" id="optPractice"><span data-i18n="optPractice"></span></label>
+          <p class="hint" style="min-height:0" data-i18n="tipHint"></p>
+          <button class="btn" id="btnDefaults" data-i18n="resetAll"></button>
         </div>
       </section>
 
       <div>
         <section class="panel">
-          <h2>Así sale tu tiro</h2>
+          <h2 data-i18n="chartTitle"></h2>
           <canvas id="chart" width="760" height="330"></canvas>
           <div class="legend">
             <span><i class="dot" style="background:#f2c200"></i>POLLEN (2.8″, 25 g)</span>
             <span><i class="dot" style="background:#ff4a4a"></i>NECTAR (3.6″, 45 g)</span>
-            <span><i class="dot" style="background:#4ade80"></i>Altura del centro de la CELL</span>
+            <span><i class="dot" style="background:var(--chart-cell)"></i><span data-i18n="legCell"></span></span>
           </div>
           <div class="note" id="chartNote"></div>
         </section>
-        <div class="split" style="margin-top:18px">
+        <div class="split">
           <section class="panel">
-            <h2>Controles</h2>
+            <h2 data-i18n="controlsTitle"></h2>
             <div class="keys" id="keysBox"></div>
             <p class="note" style="margin-top:10px" id="padNote"></p>
           </section>
           <section class="panel">
-            <h2>Puntos (TELEOP)</h2>
+            <h2 data-i18n="pointsTitle"></h2>
             <table class="pts">
-              <tr><td>HIVE TIP</td><td>20</td></tr>
-              <tr><td>POLLEN/NECTAR en tu CELL hacia arriba al final</td><td>2 c/u</td></tr>
-              <tr><td>NECTAR más bajo de una FLOWER</td><td>5</td></tr>
-              <tr><td>Elementos en una FLOWER cuyo NECTAR de arriba es tuyo</td><td>2 c/u</td></tr>
-              <tr><td>POLLEN/NECTAR en tu GARDEN</td><td>1 c/u</td></tr>
-              <tr><td>PARK en tu LOADING ZONE</td><td>5</td></tr>
+              <tr><td data-i18n="ptTip"></td><td>20</td></tr>
+              <tr><td data-i18n="ptCell"></td><td>2 <span data-i18n="each"></span></td></tr>
+              <tr><td data-i18n="ptBottom"></td><td>5</td></tr>
+              <tr><td data-i18n="ptOwned"></td><td>2 <span data-i18n="each"></span></td></tr>
+              <tr><td data-i18n="ptGarden"></td><td>1 <span data-i18n="each"></span></td></tr>
+              <tr><td data-i18n="ptPark"></td><td>5</td></tr>
             </table>
-            <p class="note">Cada TIP libera un NECTAR en tu LOADING ZONE; con 1:00 restante entran todos. NECTAR en FLOWERS antes de 1:00 = MAJOR FOUL (G410). Máximo 4 elementos (G407). No incluye AUTO.</p>
+            <p class="note" data-i18n="ptsNote"></p>
           </section>
         </div>
       </div>
@@ -258,30 +290,30 @@
   </div>
 </div>
 
-<!-- ======================= JUEGO ======================= -->
+<!-- ======================= GAME ======================= -->
 <div id="game" class="hidden">
   <div id="hudTop" class="hud">
     <img src="logo.png" alt="">
-    <div class="pill"><div class="lab">Tiempo</div><div id="timer">2:00</div><div id="phaseLab">TELEOP</div></div>
-    <div class="pill"><div class="lab">Alianza roja</div><div id="scoreRed">0</div><div id="tipLab" style="font-size:12.5px">TIPS 0</div></div>
-    <div class="pill"><div class="lab">Alianza azul</div><div id="scoreBlue">0</div><div id="tipLabB" style="font-size:12.5px">TIPS 0</div></div>
+    <div class="pill"><div class="lab" data-i18n="hudTime"></div><div id="timer">2:00</div><div id="phaseLab">TELEOP</div></div>
+    <div class="pill"><div class="lab" data-i18n="hudRed"></div><div id="scoreRed">0</div><div id="tipLab" style="font-size:12.5px">TIPS 0</div></div>
+    <div class="pill"><div class="lab" data-i18n="hudBlue"></div><div id="scoreBlue">0</div><div id="tipLabB" style="font-size:12.5px">TIPS 0</div></div>
   </div>
   <div id="hudLeft" class="hud">
     <div class="pill">
-      <div class="lab">Carga (máx. 4)</div>
+      <div class="lab" data-i18n="hudLoad"></div>
       <div class="held" id="heldBox"></div>
-      <div class="kv"><span>Intake</span><b id="intakeLab">ON</b></div>
-      <div class="kv"><span>Tracción</span><b id="driveLab">–</b></div>
-      <div class="kv"><span>Velocidad del robot</span><b id="spdLab">0.00 m/s</b></div>
+      <div class="kv"><span data-i18n="hudIntake"></span><b id="intakeLab">ON</b></div>
+      <div class="kv"><span data-i18n="hudDrive"></span><b id="driveLab">–</b></div>
+      <div class="kv"><span data-i18n="hudSpeed"></span><b id="spdLab">0.00 m/s</b></div>
     </div>
     <div class="pill">
-      <div class="lab">Lanzador</div>
+      <div class="lab" data-i18n="hudLauncher"></div>
       <div class="kv"><span>RPM</span><b id="rpmLab">–</b></div>
-      <div class="kv"><span>Velocidad</span><b id="velLab">–</b></div>
-      <div class="kv"><span>Distancia a tu CELL</span><b id="distLab">–</b></div>
-      <div class="kv"><span>Predicción</span><b id="predLab">–</b></div>
-      <div class="kv"><span>Tiros / limpios</span><b id="shotLab">0 / 0</b></div>
-      <div class="kv"><span>NECTAR en reserva</span><b id="resLab">5</b></div>
+      <div class="kv"><span data-i18n="hudVel"></span><b id="velLab">–</b></div>
+      <div class="kv"><span data-i18n="hudDist"></span><b id="distLab">–</b></div>
+      <div class="kv"><span data-i18n="hudPred"></span><b id="predLab">–</b></div>
+      <div class="kv"><span data-i18n="hudShots"></span><b id="shotLab">0 / 0</b></div>
+      <div class="kv"><span data-i18n="hudReserve"></span><b id="resLab">5</b></div>
     </div>
   </div>
   <div id="hudRight" class="hud"><canvas id="minimap" width="440" height="440"></canvas></div>
@@ -289,43 +321,43 @@
   <div id="bigmsg" class="hud"></div>
   <div id="camBar">
     <div class="grp" id="camModes">
-      <button data-cam="0" title="Piloto (1)">Piloto</button>
-      <button data-cam="1" title="Seguimiento (2)">Seguir</button>
-      <button data-cam="2" title="Cenital (3)">Cenital</button>
-      <button data-cam="3" title="Público (4)">Público</button>
+      <button data-cam="0" data-i18n="camPilot"></button>
+      <button data-cam="1" data-i18n="camFollow"></button>
+      <button data-cam="2" data-i18n="camTop"></button>
+      <button data-cam="3" data-i18n="camAud"></button>
     </div>
     <div class="grp">
-      <button id="zoomOut" title="Alejar (−)">−</button>
+      <button id="zoomOut" data-i18n-title="zoomOut">−</button>
       <span class="zl" id="zoomLab">100%</span>
-      <button id="zoomIn" title="Acercar (+)">+</button>
-      <button id="camReset" title="Restablecer vista (0)">⟲</button>
+      <button id="zoomIn" data-i18n-title="zoomIn">+</button>
+      <button id="camReset" data-i18n-title="camReset">⟲</button>
     </div>
   </div>
   <div id="hudBottom" class="hud"></div>
 
   <div id="pauseOv" class="overlay hidden">
     <div class="modal" style="max-width:380px;text-align:center">
-      <div class="mhead" style="justify-content:center"><img src="logo.png" alt=""><h2>Pausa</h2></div>
+      <div class="mhead" style="justify-content:center"><img src="logo.png" alt=""><h2 data-i18n="paused"></h2></div>
       <div class="btns" style="flex-direction:column">
-        <button class="btn go" id="btnResume" style="font-size:20px">Reanudar</button>
-        <button class="btn" id="btnRestart">Reiniciar match</button>
-        <button class="btn" id="btnFinish">Terminar y ver puntaje</button>
-        <button class="btn" id="btnSettings">Volver a ajustes</button>
+        <button class="btn go" id="btnResume" style="font-size:20px" data-i18n="resume"></button>
+        <button class="btn" id="btnRestart" data-i18n="restart"></button>
+        <button class="btn" id="btnFinish" data-i18n="finish"></button>
+        <button class="btn" id="btnSettings" data-i18n="toSettings"></button>
       </div>
     </div>
   </div>
 
   <div id="resultOv" class="overlay hidden">
     <div class="modal">
-      <div class="mhead"><img src="logo.png" alt=""><h2>Resultado del match</h2></div>
+      <div class="mhead"><img src="logo.png" alt=""><h2 data-i18n="resTitle"></h2></div>
       <div class="winner" id="resWin"></div>
       <div class="sub" id="resSub"></div>
       <table class="res" id="resTable"></table>
       <div class="rp" id="rpBox"></div>
       <div class="note" id="resNote"></div>
       <div class="btns">
-        <button class="btn go" id="btnAgain" style="font-size:20px">Jugar de nuevo</button>
-        <button class="btn" id="btnBack">Cambiar ajustes</button>
+        <button class="btn go" id="btnAgain" style="font-size:20px" data-i18n="again"></button>
+        <button class="btn" id="btnBack" data-i18n="changeSettings"></button>
       </div>
     </div>
   </div>
@@ -333,6 +365,7 @@
 
 <script src="three.min.js"></script>
 <script>window.THREE||document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"><\/script>')</script>
+<script src="i18n.js"></script>
 <script src="sim.js"></script>
 </body>
 </html>

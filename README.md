@@ -1,6 +1,8 @@
 <img src="logo.png" width="110" alt="Logo del equipo">
 
-# BIOBUZZ – Simulador de Match
+# Redstoners Biobuzz Season Simulator
+
+Simulador del match BIOBUZZ (FTC 2026‑27) del equipo Redstoners. Interfaz en inglés por defecto, con botón para cambiar a español, y modo claro u oscuro.
 
 Simulador 3D en el navegador para practicar el TELEOP (2:00) de **BIOBUZZ** (FIRST Tech Challenge, temporada 2026‑27, Manual TU12).
 Configuras los parámetros de tu lanzador y de tu robot, conduces una caja genérica con ruedas durante 2 minutos y al final ves el puntaje del equipo.
