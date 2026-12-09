@@ -4,425 +4,444 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Redstoners Biobuzz Season Simulator</title>
-<meta name="claude:search" content="Redstoners Biobuzz Season Simulator: a 3D FIRST Tech Challenge style BIOBUZZ match simulator with the team's pixel-art logo, light and dark modes, and English or Spanish. Set the launcher (angle, RPM, flywheel, drag, spread), Mecanum or Tank drive, intake mode and robot speed, then drive a 2-minute match collecting POLLEN and NECTAR, shooting into the HIVE and placing on FLOWERS, alone or against bots, with several cameras and zoom; the score is shown at the end.">
+<meta name="claude:search" content="Redstoners alliance meeting tool for FTC BIOBUZZ: team profiles, a two-robot match plan with start positions, AUTO routes, work zones, endgame and estimated score range, shareable link and printable sheet, strategy comparator, launcher calibration from real shots that outputs an RPM table for code, a phone cycle timer, and a 3D animation of the alliance plan. English or Spanish, light or dark.">
 <link rel="icon" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600;700&display=swap">
 <script>
-  // tema e idioma antes de pintar, para evitar parpadeo
   (function(){var d=document.documentElement,t=null,l=null;try{t=localStorage.getItem('redstoners-theme');l=localStorage.getItem('redstoners-lang')}catch(e){}
   if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';d.dataset.theme=t;d.lang=l==='es'?'es':'en'})();
 </script>
 <style>
 /*
-  VOICE: the team's robotics workshop, direct and with a bit of pixel-art humour.
-  IDEA: the Redstoners test bench — a robot control board, not a web form.
-  PICTURE: the pixel logo (hard hat + red robot + wrench) leads the header; the 3D field is the centrepiece of play.
-  COLOUR and TYPE: navy from the logo outline (dark) or warm workshop paper (light), hard-hat orange accent, ruby red for the alliance; Pixelify Sans for titles and numbers, Inter for text.
-  LAYOUT: header with logo, title, theme/language switches and a fixed-width start box; settings in tabs on the left, shot chart and rules on the right.
+  VOICE: the alliance huddle before a match — short, direct, numbers you can defend.
+  IDEA: one sheet both drive teams read in 2 minutes; everything else feeds that sheet with measured data.
+  COLOUR and TYPE: navy (dark) or workshop paper (light); hard-hat orange = us, cyan = partner; Pixelify Sans for titles and numbers, Inter for text.
+  LAYOUT: compact header with tabs; plan view = match inputs on the left, the plan sheet on the right; other tools in their own tabs.
 */
   :root,[data-theme=dark]{
     --bg:#131a2c; --panel:#1b2340; --panel2:#232d50; --field:#131a2c; --line:#2f3a64; --ink:#eef1f8; --muted:#9aa6c8;
     --orange:#f28a2e; --orange2:#ffab5c; --orange-dk:#b85a14; --on-orange:#2a1300; --red:#ff3b3b; --green:#4ade80;
-    --shadow:#0b0f1c; --grid:rgba(255,255,255,.025); --glow:#2a1a2a;
+    --us:#f28a2e; --pa:#22b8cf;
+    --shadow:#0b0f1c; --grid:rgba(255,255,255,.025);
     --hud-bg:rgba(19,26,44,.86); --hud-line:rgba(47,58,100,.9); --hud-ink:#fff; --hud-muted:#9aa6c8; --hud-shadow:0 1px 2px rgba(0,0,0,.6);
-    --score-red:#ff6b75; --score-blue:#7aa7ff; --rp-on-bg:#123222; --rp-on-line:#1f6b3e;
-    --chart-grid:#26305a; --chart-text:#9aa6c8; --chart-cell:#4ade80;
+    --score-red:#ff6b75; --rp-on-bg:#123222; --rp-on-line:#1f6b3e;
+    --chart-grid:#26305a; --chart-text:#9aa6c8;
     color-scheme:dark;
   }
   [data-theme=light]{
     --bg:#f4efe7; --panel:#ffffff; --panel2:#f7f2ea; --field:#fbf8f3; --line:#e0d6c6; --ink:#1c2033; --muted:#5d6377;
     --orange:#e8751d; --orange2:#f08a35; --orange-dk:#a9510d; --on-orange:#2a1300; --red:#d6142a; --green:#15803d;
-    --shadow:#d9cdb9; --grid:rgba(60,40,10,.045); --glow:#f9dcc4;
+    --us:#e8751d; --pa:#0e8fa3;
+    --shadow:#d9cdb9; --grid:rgba(60,40,10,.045);
     --hud-bg:rgba(255,255,255,.9); --hud-line:rgba(210,198,180,.95); --hud-ink:#1c2033; --hud-muted:#5d6377; --hud-shadow:none;
-    --score-red:#c8102e; --score-blue:#1f55c8; --rp-on-bg:#dcf5e4; --rp-on-line:#86d1a0;
-    --chart-grid:#ece4d8; --chart-text:#5d6377; --chart-cell:#15803d;
-    --px:'Pixelify Sans','Courier New',monospace;
+    --score-red:#c8102e; --rp-on-bg:#dcf5e4; --rp-on-line:#86d1a0;
+    --chart-grid:#ece4d8; --chart-text:#5d6377;
     color-scheme:light;
   }
   :root{--px:'Pixelify Sans','Courier New',monospace}
   *{box-sizing:border-box;min-width:0}
   html,body{margin:0;height:100%;font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
   button{font:inherit;cursor:pointer}
+  button:disabled{opacity:.45;cursor:not-allowed}
   .hidden{display:none !important}
   :focus-visible{outline:2px solid var(--orange2);outline-offset:2px}
+  input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--field);border:2px solid var(--line);border-radius:6px;padding:8px 10px;width:100%}
+  textarea{resize:vertical}
 
-  /* ---------- SETUP ---------- */
-  #setup{position:fixed;inset:0;overflow:auto;z-index:20;
-    background:
-      linear-gradient(var(--grid) 1px,transparent 1px) 0 0/16px 16px,
-      linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/16px 16px,
-      radial-gradient(1200px 500px at 15% -10%,var(--glow) 0%,transparent 60%),
-      var(--bg)}
-  .wrap{max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,32px)}
-  .topbar{display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px}
-  .tbtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:150px;min-height:38px;border:2px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-size:13.5px;font-weight:600;box-shadow:0 3px 0 var(--shadow);white-space:nowrap}
+  /* ---------- APP ---------- */
+  #app{min-height:100%;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/16px 16px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/16px 16px,var(--bg)}
+  .wrap{max-width:1280px;margin:0 auto;padding:clamp(12px,2.4vw,28px)}
+  .top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+  .top img{width:64px;image-rendering:pixelated;filter:drop-shadow(0 4px 0 rgba(0,0,0,.25))}
+  .brand{flex:1 1 260px}
+  .brand h1{margin:0;font-family:var(--px);font-weight:700;line-height:1;font-size:clamp(24px,3vw,34px);color:var(--orange);text-shadow:0 3px 0 var(--orange-dk)}
+  .brand h1 small{display:block;font-size:clamp(14px,1.6vw,18px);color:var(--ink);text-shadow:none;margin-top:6px;letter-spacing:.02em}
+  .brand p{margin:4px 0 0;color:var(--muted);font-size:13.5px}
+  .tbtns{display:flex;gap:8px}
+  .tbtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:132px;min-height:40px;border:2px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-size:13.5px;font-weight:600;box-shadow:0 3px 0 var(--shadow);white-space:nowrap}
   .tbtn:hover{border-color:var(--orange)}
-  .tbtn .ic{font-size:16px;line-height:1}
-  .hero{display:grid;grid-template-columns:auto minmax(0,1fr) 300px;gap:clamp(14px,3vw,32px);align-items:center;margin-bottom:22px}
-  .hero img{width:clamp(96px,12vw,150px);image-rendering:pixelated;filter:drop-shadow(0 6px 0 rgba(0,0,0,.25))}
-  .hero h1{margin:0;font-family:var(--px);font-weight:700;line-height:.95}
-  .hero h1 .t1{display:block;font-size:clamp(40px,6.4vw,70px);color:var(--orange);text-shadow:0 4px 0 var(--orange-dk),0 8px 0 rgba(0,0,0,.22)}
-  .hero h1 .t2{display:block;font-size:clamp(20px,2.7vw,30px);color:var(--ink);margin-top:10px;letter-spacing:.02em}
-  .hero .sub{font-family:var(--px);font-size:17px;color:var(--orange-dk);margin:8px 0 6px}
-  [data-theme=dark] .hero .sub{color:var(--orange2)}
-  .hero p{margin:0;color:var(--muted);max-width:60ch;font-size:15px}
-  .startBox{display:flex;flex-direction:column;gap:10px;align-items:stretch;width:300px}
-  .btn{border:2px solid var(--line);border-radius:6px;padding:10px 16px;font-weight:700;background:var(--panel2);color:var(--ink);min-height:44px;box-shadow:0 3px 0 var(--shadow)}
-  .btn:hover{border-color:var(--orange)}
-  .btn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--shadow)}
-  .btn.go{font-family:var(--px);font-size:24px;padding:14px 20px;background:var(--orange);border-color:var(--orange-dk);color:var(--on-orange);box-shadow:0 5px 0 var(--orange-dk),0 9px 0 rgba(0,0,0,.2)}
-  .btn.go:hover{background:var(--orange2)}
-  .chips{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;min-height:62px}
-  .chip{font-size:12.5px;font-weight:600;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
-  .chip b{color:var(--ink)}
-  @media (max-width:860px){.hero{grid-template-columns:auto minmax(0,1fr)}.startBox{grid-column:1/-1;width:auto}}
-
-  .layout{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:18px;align-items:start}
-  @media (max-width:960px){.layout{grid-template-columns:minmax(0,1fr)}}
-  .panel{background:var(--panel);border:2px solid var(--line);border-radius:8px;box-shadow:0 4px 0 var(--shadow);padding:18px}
-  .panel h2{font-family:var(--px);font-weight:500;font-size:21px;margin:0 0 12px;color:var(--ink)}
-  .tabs{display:flex;gap:4px;margin:-18px -18px 16px;padding:8px 8px 0;background:var(--panel2);border-bottom:2px solid var(--line);border-radius:6px 6px 0 0}
-  .tabs button{flex:1;border:0;background:transparent;color:var(--muted);font-family:var(--px);font-size:18px;padding:10px 6px;border-radius:6px 6px 0 0;min-height:44px}
-  .tabs button.on{background:var(--panel);color:var(--orange-dk);box-shadow:inset 0 3px 0 var(--orange)}
-  [data-theme=dark] .tabs button.on{color:var(--orange)}
-  .tab{display:none}.tab.on{display:block}
-  .field{margin-bottom:14px}
-  .field label,.lbl{display:block;font-size:13.5px;font-weight:600;margin-bottom:6px;color:var(--ink)}
-  .field .row{display:flex;gap:10px;align-items:center}
-  .field input[type=number]{width:82px;padding:7px 8px;border:2px solid var(--line);border-radius:6px;background:var(--field);color:var(--ink);font:inherit;font-size:16px;font-variant-numeric:tabular-nums}
-  input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:22px;background:transparent}
-  input[type=range]::-webkit-slider-runnable-track{height:6px;background:linear-gradient(90deg,var(--orange) var(--p,50%),var(--line) var(--p,50%));border-radius:3px}
-  input[type=range]::-moz-range-track{height:6px;background:var(--line);border-radius:3px}
-  input[type=range]::-moz-range-progress{height:6px;background:var(--orange);border-radius:3px}
-  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-6px;background:var(--orange2);border:3px solid var(--on-orange);border-radius:3px}
-  input[type=range]::-moz-range-thumb{width:14px;height:14px;background:var(--orange2);border:3px solid var(--on-orange);border-radius:3px}
-  .seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
-  .seg label{flex:1 1 0;min-width:110px;cursor:pointer}
-  .seg input{position:absolute;opacity:0;pointer-events:none}
-  .seg span{padding:9px 8px;border:2px solid var(--line);border-radius:6px;background:var(--field);color:var(--muted);font-size:14px;font-weight:600;min-height:44px;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.2}
+  .nav{display:flex;gap:4px;overflow-x:auto;border-bottom:2px solid var(--line);margin-bottom:16px;scrollbar-width:thin}
+  .nav button{flex:none;border:0;background:transparent;color:var(--muted);font-family:var(--px);font-size:18px;padding:10px 14px;min-height:46px;border-radius:6px 6px 0 0;margin-bottom:-2px;border-bottom:3px solid transparent;white-space:nowrap}
+  .nav button.on{color:var(--orange-dk);border-bottom-color:var(--orange);background:var(--panel)}
+  [data-theme=dark] .nav button.on{color:var(--orange)}
+  .panel{background:var(--panel);border:2px solid var(--line);border-radius:8px;box-shadow:0 4px 0 var(--shadow);padding:16px}
+  .panel h2{font-family:var(--px);font-weight:500;font-size:21px;margin:0 0 10px}
+  .panel h3{font-family:var(--px);font-weight:500;font-size:18px;margin:16px 0 8px}
+  .lbl,.fld label{display:block;font-size:13.5px;font-weight:600;margin:10px 0 5px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .btn{border:2px solid var(--line);border-radius:6px;padding:9px 14px;font-weight:700;background:var(--panel2);color:var(--ink);min-height:44px;box-shadow:0 3px 0 var(--shadow)}
+  .btn:hover:not(:disabled){border-color:var(--orange)}
+  .btn:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 var(--shadow)}
+  .btn.go{font-family:var(--px);font-size:19px;background:var(--orange);border-color:var(--orange-dk);color:var(--on-orange);box-shadow:0 4px 0 var(--orange-dk)}
+  .btn.go:hover:not(:disabled){background:var(--orange2)}
+  .btn.sm{min-height:36px;padding:5px 10px;font-size:13.5px}
+  .btn.ghost{background:transparent;box-shadow:none}
+  .seg{display:flex;flex-wrap:wrap;gap:6px}
+  .seg label{flex:1 1 0;min-width:84px;cursor:pointer;position:relative}
+  .seg input{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0}
+  .seg span{padding:7px 8px;border:2px solid var(--line);border-radius:6px;background:var(--field);color:var(--muted);font-size:14px;font-weight:600;min-height:42px;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.2}
   .seg input:checked+span{border-color:var(--orange-dk);color:var(--on-orange);background:var(--orange)}
   .seg input:focus-visible+span{outline:2px solid var(--orange2);outline-offset:2px}
-  .hint{font-size:13px;color:var(--muted);margin:2px 0 14px;line-height:1.45;min-height:4.4em}
-  .check{display:flex;gap:10px;align-items:center;font-size:14.5px;margin:10px 0;min-height:32px}
-  .check input{accent-color:var(--orange);width:18px;height:18px;flex:none}
-  .stat{background:var(--field);border:2px dashed var(--orange-dk);border-radius:8px;padding:12px 14px;margin-top:6px}
-  .stat .big{font-family:var(--px);font-size:26px;color:var(--orange-dk);line-height:1.1}
-  [data-theme=dark] .stat .big{color:var(--orange)}
-  .stat small{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}
-  canvas#chart{width:100%;height:auto;display:block;border-radius:6px;background:var(--field)}
-  .legend{display:flex;gap:16px;font-size:13px;color:var(--muted);margin:10px 0 4px;flex-wrap:wrap}
-  .dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
-  .note{font-size:13px;color:var(--muted);line-height:1.55}
-  .note b{color:var(--ink)}
-  .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:18px}
-  @media (max-width:700px){.split{grid-template-columns:minmax(0,1fr)}}
-  .keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px;font-size:13.5px;align-items:center}
-  kbd{background:var(--field);border:1px solid var(--line);border-bottom-width:3px;border-radius:4px;padding:1px 6px;font:600 12px Inter,system-ui,sans-serif;color:var(--ink);white-space:nowrap}
-  .pts{width:100%;border-collapse:collapse;font-size:13.5px}
-  .pts td{padding:6px 0;border-bottom:1px solid var(--line)}
-  .pts td:last-child{text-align:right;font-family:var(--px);font-size:17px;color:var(--orange-dk);white-space:nowrap;padding-left:10px}
-  [data-theme=dark] .pts td:last-child{color:var(--orange)}
+  .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+  .chip{font-size:12px;font-weight:600;color:var(--muted);background:var(--field);border:1px solid var(--line);border-radius:999px;padding:3px 9px;white-space:nowrap}
+  .note{font-size:13px;color:var(--muted);line-height:1.5}
+  .badge{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);vertical-align:1px}
+  .badge.ok{border-color:var(--rp-on-line);background:var(--rp-on-bg);color:var(--green)}
+  .rp{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
+  .rp span{padding:4px 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--field);border:1px solid var(--line);color:var(--muted)}
+  .rp span.on{background:var(--rp-on-bg);border-color:var(--rp-on-line);color:var(--green)}
 
-  .sectionTitle{font-family:var(--px);font-weight:700;font-size:clamp(24px,3vw,32px);color:var(--ink);margin:36px 0 14px}
-  .planner{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:18px;align-items:start}
-  @media (max-width:980px){.planner{grid-template-columns:minmax(0,1fr)}}
-  .pform .seg{margin-bottom:12px}
-  .pform .seg span{min-height:40px;font-size:13.5px}
-  .hint.sm{min-height:3em;margin-top:-6px}
-  .plsum{font-size:12.5px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px;margin-top:4px;line-height:1.5}
-  .plsum b{display:block;color:var(--ink);font-weight:600}
-  .phead{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap}
-  .kicker{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-  .role{font-family:var(--px);font-size:clamp(26px,3vw,34px);color:var(--orange-dk);line-height:1.1;margin:2px 0 4px}
-  [data-theme=dark] .role{color:var(--orange)}
-  .roleSub{color:var(--muted);font-size:14px;max-width:52ch}
-  .score{text-align:right;min-width:150px}
-  .score .pts{font-family:var(--px);font-size:42px;line-height:1;color:var(--ink)}
-  .score .ptsl{font-size:12.5px;color:var(--muted);margin-top:4px}
-  .prp{margin:12px 0 4px}
-  .pgrid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:20px;align-items:start;margin-top:12px}
-  @media (max-width:760px){.pgrid{grid-template-columns:minmax(0,1fr)}}
-  .pmap{position:sticky;top:12px}
+  /* plan */
+  .planGrid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:16px;align-items:start}
+  @media (max-width:1000px){.planGrid{grid-template-columns:minmax(0,1fr)}}
+  .teamPick{border-left:4px solid var(--us);padding-left:10px;margin-top:12px}
+  .teamPick.pa{border-left-color:var(--pa)}
+  .teamPick select{margin-bottom:6px}
+  .sheetHead{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}
+  .sheetHead h2{margin:0}
+  .sheetHead .teams{color:var(--muted);font-weight:600}
+  .score{text-align:right}
+  .score .pts{font-family:var(--px);font-size:44px;line-height:1}
+  .score .ptsl{font-size:12.5px;color:var(--muted)}
+  .sheetGrid{display:grid;grid-template-columns:minmax(0,330px) minmax(0,1fr);gap:16px;align-items:start;margin-top:10px}
+  @media (max-width:760px){.sheetGrid{grid-template-columns:minmax(0,1fr)}}
   #planMap{width:100%;height:auto;display:block;border-radius:8px;border:2px solid var(--line)}
-  .slegend .dot.sq{border-radius:2px;outline:2px solid #ffe14d;outline-offset:-1px}
-  .slegend .dot.ln{height:4px;width:16px;border-radius:2px;vertical-align:2px}
-  .slegend .dot.dm{transform:rotate(45deg);border-radius:1px}
-  .psec{margin-bottom:14px}
-  .psec h3{font-family:var(--px);font-weight:500;font-size:19px;margin:0 0 6px;display:flex;align-items:center;gap:8px;color:var(--ink)}
-  .psec .badge{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;background:var(--orange);color:var(--on-orange);font-family:var(--px);font-size:15px}
-  .psec ul{margin:0;padding-left:20px;font-size:14px;line-height:1.5}
-  .psec li{margin-bottom:5px}
-  .pfoot{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px;border-top:1px solid var(--line);padding-top:14px}
-  .pfoot .btn.go{font-size:19px;padding:10px 18px}
-  .pfoot .btn{padding:10px 16px}
-  #spdGrp.hidden{display:none}
-  .mstart{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-  .mstart p{margin:0;color:var(--muted);max-width:70ch}
-  .startBox .btn{text-align:center}
+  .legend{display:flex;flex-wrap:wrap;gap:3px 12px;font-size:12px;color:var(--muted);margin-top:6px}
+  .rcards{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+  @media (max-width:1180px){.rcards{grid-template-columns:minmax(0,1fr)}}
+  .rcard{border:2px solid var(--line);border-top:5px solid var(--us);border-radius:8px;padding:10px 12px;background:var(--panel2)}
+  .rcard.pa{border-top-color:var(--pa)}
+  .rcard header,.tcard header{display:flex;gap:10px;align-items:center;justify-content:space-between}
+  .rcard header{justify-content:flex-start}
+  .mk{font-family:var(--px);font-size:24px;width:34px;height:34px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:var(--us);color:#111;flex:none}
+  .rcard.pa .mk{background:var(--pa)}
+  .rname{font-weight:700}
+  .rrole{font-family:var(--px);font-size:18px;color:var(--orange-dk);line-height:1.1}
+  [data-theme=dark] .rrole{color:var(--orange2)}
+  .rcard.pa .rrole{color:var(--pa)}
+  .rmeta{font-size:12.5px;color:var(--muted);margin:6px 0}
+  .rsec{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;margin-top:8px;font-size:14px}
+  .rsec .ic{font-family:var(--px);width:24px;height:24px;border-radius:5px;background:var(--field);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px}
+  .rsec ul{margin:2px 0 0;padding-left:18px}
+  .rsec li{margin-bottom:3px}
+  .alist{margin:4px 0 0;padding-left:20px;font-size:14px}
+  .alist li{margin-bottom:5px}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+  #shareBox{margin-top:10px}
 
-  /* ---------- GAME ---------- */
-  #game{position:fixed;inset:0;background:#15171c}
+  /* comparador */
+  table.t{width:100%;border-collapse:collapse;font-size:14px}
+  table.t th{text-align:left;font-size:12.5px;color:var(--muted);font-weight:600;padding:6px;border-bottom:2px solid var(--line)}
+  table.t td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+  table.t tr.sel td{background:var(--panel2)}
+  table.t td input{padding:5px 6px;min-width:64px}
+  .scroll{overflow-x:auto}
+  .ppm{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+  .bar{display:grid;grid-template-columns:110px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:13px;margin-top:6px}
+  .bar i{display:block;height:12px;border-radius:3px;background:var(--orange)}
+  .bar em{font-style:normal;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+
+  /* equipos */
+  .tlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:12px}
+  .tcard{border:2px solid var(--line);border-radius:8px;padding:12px;background:var(--panel)}
+  .tcard.us{border-color:var(--us)}
+  dialog{border:2px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:0;width:min(760px,96vw);max-height:92vh}
+  dialog::backdrop{background:rgba(8,11,20,.6)}
+  .dlgIn{padding:18px}
+  .dlgIn h2{font-family:var(--px);font-weight:500;margin:0 0 4px}
+  .form{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px}
+  .fld small{display:block;color:var(--muted);font-size:12px;margin-top:3px;line-height:1.35}
+  .fld.wide{grid-column:1/-1}
+  .dlgBtns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px;position:sticky;bottom:0;background:var(--panel);padding-top:10px}
+  .dlgBtns .danger{margin-right:auto;color:var(--red)}
+
+  /* lanzador */
+  .calGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+  @media (max-width:900px){.calGrid{grid-template-columns:minmax(0,1fr)}}
+  .geo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  #calChart{width:100%;height:auto;display:block;border-radius:6px;background:var(--field)}
+  pre#calCode{background:var(--field);border:2px solid var(--line);border-radius:6px;padding:10px;font-size:12.5px;overflow:auto;max-height:300px;white-space:pre}
+  pre#calCode:empty{display:none}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0}
+  .kpis div{background:var(--field);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+  .kpis b{display:block;font-family:var(--px);font-size:22px;line-height:1.1;font-weight:500}
+  .kpis span{font-size:12px;color:var(--muted)}
+  .kpis.sm b{font-size:18px}
+
+  /* cronómetro */
+  .timerGrid{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:16px;align-items:start}
+  @media (max-width:900px){.timerGrid{grid-template-columns:minmax(0,1fr)}}
+  .clock{font-family:var(--px);font-size:64px;line-height:1;text-align:center;margin:10px 0 2px;font-variant-numeric:tabular-nums}
+  .tpad{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .tpad .btn{min-height:72px;font-size:19px;font-family:var(--px)}
+  .tpad .big{grid-column:1/-1;min-height:84px;font-size:24px}
+  .tpad .in{background:var(--rp-on-bg);border-color:var(--rp-on-line);color:var(--green)}
+  .tpad .miss{color:var(--red)}
+  .hist{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+  .hist header{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+
+  #flash{position:fixed;left:50%;bottom:20px;transform:translate(-50%,40px);opacity:0;background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;font-weight:600;font-size:14px;transition:.25s;z-index:50;pointer-events:none;max-width:92vw}
+  #flash.on{opacity:1;transform:translate(-50%,0)}
+  .foot{margin-top:24px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+
+  /* ---------- 3D ---------- */
+  #game{position:fixed;inset:0;background:#15171c;z-index:30}
   #game canvas.three{display:block}
   .hud{position:absolute;pointer-events:none;color:var(--hud-ink);font-weight:600;text-shadow:var(--hud-shadow)}
   .pill{background:var(--hud-bg);border:2px solid var(--hud-line);border-radius:8px;padding:8px 14px;text-align:center;box-shadow:0 3px 0 rgba(0,0,0,.25)}
   .pill .lab{font-size:11.5px;font-weight:600;color:var(--hud-muted)}
   #hudTop{top:10px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:stretch}
-  #hudTop img{width:56px;image-rendering:pixelated;align-self:center;filter:drop-shadow(0 3px 0 rgba(0,0,0,.35))}
   #timer{font-family:var(--px);font-size:36px;font-variant-numeric:tabular-nums;line-height:1.05}
   #timer.warn{color:#e0a000} #timer.crit{color:var(--red)}
-  #scoreRed,#scoreBlue{font-family:var(--px);font-size:32px;font-variant-numeric:tabular-nums;line-height:1.1}
-  #scoreRed{color:var(--score-red)} #scoreBlue{color:var(--score-blue)}
+  #scoreRed{font-family:var(--px);font-size:32px;line-height:1.1;color:var(--score-red)}
   #phaseLab{font-size:12.5px;margin-top:2px;color:var(--orange)}
-  #hudLeft{top:10px;left:10px;width:280px}
-  #hudLeft .pill{text-align:left;margin-bottom:8px}
-  .held{display:flex;gap:7px;margin-top:6px;min-height:30px;align-items:center}
-  .ball{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:inset -4px -5px 7px rgba(0,0,0,.3),0 0 0 1px rgba(0,0,0,.25)}
-  .ball.small{width:21px;height:21px}
+  #robotsBox{top:10px;left:10px;width:270px;display:flex;flex-direction:column;gap:8px}
+  .rb{background:var(--hud-bg);border:2px solid var(--hud-line);border-left:5px solid var(--pa);border-radius:8px;padding:8px 10px;font-size:13px}
+  .rb.us{border-left-color:var(--us)}
+  .rb .rn{font-weight:700;display:flex;justify-content:space-between;gap:6px}
+  .rb .rr{font-weight:600;color:var(--hud-muted);font-size:12px}
+  .rb .ra{color:var(--orange2);margin:2px 0 4px}
+  [data-theme=light] .rb .ra{color:var(--orange-dk)}
+  .rbl{display:flex;gap:5px}
+  .ball{display:inline-block;width:20px;height:20px;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:inset -3px -4px 6px rgba(0,0,0,.3)}
+  .ball.small{width:16px;height:16px;margin-top:2px}
   .ball.empty{border-style:dashed;border-color:var(--hud-muted);opacity:.5;background:transparent;box-shadow:none}
-  .kv{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin:3px 0;font-weight:500}
-  .kv b{font-variant-numeric:tabular-nums;text-align:right}
   #hudRight{top:10px;right:10px}
   #minimap{width:220px;height:220px;border-radius:8px;border:2px solid var(--hud-line);display:block;background:#2a2d33}
-  #hudBottom{bottom:10px;left:50%;transform:translateX(-50%);font-size:12.5px;font-weight:500;background:var(--hud-bg);padding:7px 14px;border-radius:8px;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis}
+  #hudBottom{bottom:10px;left:10px;font-size:12.5px;font-weight:500;background:var(--hud-bg);padding:7px 12px;border-radius:8px;max-width:50vw}
   #toasts{position:absolute;top:110px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
-  .toast{background:rgba(19,26,44,.92);color:#fff;padding:8px 16px;border-radius:8px;font-weight:700;font-size:15px;transition:opacity .5s,transform .5s;border:2px solid rgba(255,255,255,.08)}
+  .toast{background:rgba(19,26,44,.92);color:#fff;padding:8px 16px;border-radius:8px;font-weight:700;font-size:15px;transition:opacity .5s,transform .5s}
   .toast.good{background:rgba(22,120,60,.94)} .toast.bad{background:rgba(190,20,30,.94)} .toast.info{background:rgba(40,80,190,.94)} .toast.gold{background:rgba(242,138,46,.96);color:#2a1300}
-  #bigmsg{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);font-family:var(--px);font-size:120px;font-weight:700;color:var(--orange);text-shadow:0 6px 0 var(--orange-dk),0 12px 20px rgba(0,0,0,.5);pointer-events:none}
-  #camBar{position:absolute;right:10px;bottom:52px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;z-index:2}
+  #bigmsg{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);font-family:var(--px);font-size:110px;font-weight:700;color:var(--orange);text-shadow:0 6px 0 var(--orange-dk),0 12px 20px rgba(0,0,0,.5);pointer-events:none;white-space:nowrap}
+  #camBar{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;z-index:2}
   #camBar .grp{display:flex;gap:4px;background:var(--hud-bg);border:2px solid var(--hud-line);border-radius:8px;padding:4px}
-  #camBar button{border:0;border-radius:5px;background:transparent;color:var(--hud-ink);font-size:12.5px;font-weight:600;padding:7px 9px;min-width:34px;min-height:32px}
+  #camBar button{border:0;border-radius:5px;background:transparent;color:var(--hud-ink);font-size:12.5px;font-weight:600;padding:7px 9px;min-width:34px;min-height:34px}
   #camBar button:hover{background:rgba(128,128,128,.18)}
   #camBar button.on{background:var(--orange);color:var(--on-orange)}
-  #camBar .zl{color:var(--hud-muted);font-size:12px;align-self:center;padding:0 4px;min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+  #camBar .zl{color:var(--hud-muted);font-size:12px;align-self:center;padding:0 4px;min-width:44px;text-align:center}
+  #gameClose{position:absolute;top:10px;right:240px;z-index:3}
   .overlay{position:absolute;inset:0;background:rgba(8,11,20,.6);display:flex;align-items:center;justify-content:center;z-index:5}
-  .modal{background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:10px;box-shadow:0 6px 0 var(--shadow);padding:22px 26px;min-width:300px;max-width:760px;width:94vw;max-height:92vh;overflow:auto}
-  .modal h2{font-family:var(--px);font-weight:700;margin:0;font-size:28px;color:var(--orange)}
-  .mhead{display:flex;gap:14px;align-items:center;margin-bottom:6px}
-  .mhead img{width:60px;image-rendering:pixelated}
-  .modal .sub{color:var(--muted);margin-bottom:14px;font-size:14px}
+  .modal{background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:10px;box-shadow:0 6px 0 var(--shadow);padding:22px 26px;width:min(560px,94vw);max-height:92vh;overflow:auto}
+  .modal h2{font-family:var(--px);font-weight:700;margin:0;font-size:26px;color:var(--orange)}
+  .modal .sub{color:var(--muted);margin:4px 0 12px;font-size:14px}
   .modal .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
   .res{width:100%;border-collapse:collapse;font-size:14.5px}
   .res th{font-size:13px;color:var(--muted);text-align:right;padding:4px;font-weight:600}
   .res th:first-child{text-align:left}
-  .res td{padding:7px 4px;border-bottom:1px solid var(--line)}
-  .res td.p{text-align:right;font-weight:700;color:var(--score-red);font-variant-numeric:tabular-nums;white-space:nowrap}
-  .res td.b{text-align:right;font-weight:700;color:var(--score-blue);font-variant-numeric:tabular-nums;white-space:nowrap}
-  .res tr.total td{font-family:var(--px);font-size:24px;border-bottom:0;padding-top:12px}
-  .rtabs{display:flex;gap:6px;margin:4px 0 14px;border-bottom:2px solid var(--line)}
-  .rtabs button{border:0;background:transparent;color:var(--muted);font-family:var(--px);font-size:19px;padding:8px 14px;min-height:42px;border-radius:6px 6px 0 0;margin-bottom:-2px;border-bottom:3px solid transparent}
-  .rtabs button.on{color:var(--orange);border-bottom-color:var(--orange)}
-  .rtab{display:none}.rtab.on{display:block}
-  .strat{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:18px;align-items:start}
-  @media (max-width:640px){.strat{grid-template-columns:minmax(0,1fr)}}
-  #stratMap{width:100%;height:auto;border-radius:8px;display:block;border:2px solid var(--line)}
-  .slegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);margin-top:8px}
-  .slegend .dot{border-radius:50%}
-  .slegend .ring{background:transparent;border:2px dashed #e6b800}
-  .kv2{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
-  .kv2 span{color:var(--muted)} .kv2 b{font-variant-numeric:tabular-nums;text-align:right}
-  .sh{font-family:var(--px);font-weight:500;font-size:20px;margin:18px 0 8px;color:var(--ink)}
-  .tips{margin:0;padding-left:22px;font-size:14.5px;line-height:1.5}
-  .tips li{margin:0 0 9px;padding-left:4px}
-  .tips li::marker{color:var(--orange);font-family:var(--px);font-weight:700}
-  .winner{font-family:var(--px);font-size:22px;margin:4px 0 8px}
-  .rp{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 6px}
-  .rp span{padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--field);border:1px solid var(--line);color:var(--muted)}
-  .rp span.on{background:var(--rp-on-bg);border-color:var(--rp-on-line);color:var(--green)}
-  @media (max-width:700px){#camBar{bottom:46px}#hudLeft{width:205px;font-size:12px}#minimap{width:140px;height:140px}#hudTop img{display:none}#timer{font-size:28px}#scoreRed,#scoreBlue{font-size:24px}}
-  @media (prefers-reduced-motion:reduce){.btn:active{transform:none}}
+  .res td{padding:6px 4px;border-bottom:1px solid var(--line)}
+  .res td.p{text-align:right;font-weight:700;color:var(--score-red);white-space:nowrap}
+  .res tr.total td{font-family:var(--px);font-size:22px;border-bottom:0}
+  @media (max-width:700px){#minimap{width:130px;height:130px}#robotsBox{width:200px;font-size:12px}#timer{font-size:28px}#scoreRed{font-size:24px}#gameClose{right:150px}#hudBottom{display:none}}
+
+  /* ---------- IMPRESIÓN: solo la hoja del plan ---------- */
+  @media print{
+    @page{size:letter;margin:10mm}
+    html,body,#app{background:#fff !important;color:#000}
+    .top .tbtns,.nav,.noprint,#game,#flash,.foot,#shareBox{display:none !important}
+    .view{display:none !important} #vPlan{display:block !important}
+    .planGrid{display:block}
+    .panel,.rcard{box-shadow:none;border-color:#999;background:#fff}
+    .sheetGrid{grid-template-columns:260px minmax(0,1fr)} .rcards{grid-template-columns:1fr 1fr}
+    *{color:#000 !important} .rcard{border-top-color:#e8751d !important} .rcard.pa{border-top-color:#0e8fa3 !important}
+    .rsec,.alist{font-size:11.5px} .wrap{padding:0;max-width:none}
+  }
+  @media (prefers-reduced-motion:reduce){.btn:active{transform:none}#flash{transition:none}}
 </style>
 </head>
 <body>
 
-<!-- ======================= SETUP ======================= -->
-<div id="setup">
+<div id="app">
   <div class="wrap">
-    <div class="topbar">
-      <button class="tbtn" id="btnTheme"><span class="ic" id="themeIc">☀</span><span id="themeTxt"></span></button>
-      <button class="tbtn" id="btnLang"><span class="ic">🌐</span><span id="langTxt"></span></button>
-    </div>
-    <header class="hero">
+    <header class="top">
       <img src="logo.png" data-i18n-alt="logoAlt" alt="">
-      <div>
-        <h1><span class="t1">Redstoners</span><span class="t2">Biobuzz Season Simulator</span></h1>
-        <div class="sub" data-i18n="heroSub"></div>
-        <p data-i18n="heroP"></p>
+      <div class="brand">
+        <h1>Redstoners<small>Biobuzz Season Simulator</small></h1>
+        <p data-i18n="tagline"></p>
       </div>
-      <div class="startBox">
-        <button class="btn go" id="btnGoPlan" data-i18n="ctaPlan"></button>
-        <button class="btn" id="btnGoMatch" data-i18n="ctaMatch"></button>
-        <div class="chips" id="chips"></div>
+      <div class="tbtns">
+        <button class="tbtn" id="btnTheme"><span id="themeIc">☀</span><span id="themeTxt"></span></button>
+        <button class="tbtn" id="btnLang"><span>🌐</span><span id="langTxt"></span></button>
       </div>
     </header>
+    <nav class="nav" aria-label="Sections">
+      <button data-view="plan" data-i18n="navPlan"></button>
+      <button data-view="compare" data-i18n="navCompare"></button>
+      <button data-view="teams" data-i18n="navTeams"></button>
+      <button data-view="launcher" data-i18n="navLauncher"></button>
+      <button data-view="timer" data-i18n="navTimer"></button>
+    </nav>
 
-    <section id="planner" class="planner">
-      <div class="panel pform">
-        <h2 data-i18n="plFormTitle"></h2>
-        <span class="lbl" data-i18n="plAlliance"></span>
-        <div class="seg" role="radiogroup"><label><input type="radio" name="plAlliance" value="red"><span data-i18n="allyRed"></span></label><label><input type="radio" name="plAlliance" value="blue"><span data-i18n="allyBlue"></span></label></div>
-        <span class="lbl" data-i18n="plShooter"></span>
-        <div class="seg" role="radiogroup"><label><input type="radio" name="plShooter" value="yes"><span data-i18n="yes"></span></label><label><input type="radio" name="plShooter" value="no"><span data-i18n="no"></span></label></div>
-        <p class="hint sm" id="plShooterHint"></p>
-        <span class="lbl" data-i18n="plAuto"></span>
-        <div class="seg" role="radiogroup"><label><input type="radio" name="plAuto" value="none"><span data-i18n="autoNone"></span></label><label><input type="radio" name="plAuto" value="park"><span data-i18n="autoPark"></span></label><label><input type="radio" name="plAuto" value="shoot"><span data-i18n="autoShoot"></span></label></div>
-        <span class="lbl" data-i18n="plFlower"></span>
-        <div class="seg" role="radiogroup"><label><input type="radio" name="plFlower" value="yes"><span data-i18n="flowerYes"></span></label><label><input type="radio" name="plFlower" value="no"><span data-i18n="flowerNo"></span></label></div>
-        <span class="lbl" data-i18n="plPull"></span>
-        <div class="seg" role="radiogroup"><label><input type="radio" name="plPull" value="yes"><span data-i18n="yes"></span></label><label><input type="radio" name="plPull" value="no"><span data-i18n="no"></span></label></div>
-        <span class="lbl" data-i18n="plPartner"></span>
-        <div class="seg" role="radiogroup"><label><input type="radio" name="plPartner" value="unknown"><span data-i18n="partnerUnknown"></span></label><label><input type="radio" name="plPartner" value="shooter"><span data-i18n="partnerShooter"></span></label><label><input type="radio" name="plPartner" value="none"><span data-i18n="partnerNone"></span></label></div>
-        <div class="plsum"><span data-i18n="plMore"></span><b id="plSum"></b></div>
-      </div>
-      <div class="panel pout" aria-live="polite">
-        <div class="phead">
-          <div><div class="kicker" data-i18n="plOutKicker"></div><div class="role" id="plRole"></div><div class="roleSub" id="plRoleSub"></div></div>
-          <div class="score" id="plScore"></div>
+    <!-- ===== PLAN DE MATCH ===== -->
+    <section class="view" id="vPlan">
+      <div class="planGrid">
+        <div class="panel noprint">
+          <h2 data-i18n="matchTitle"></h2>
+          <label class="lbl" for="mLabel" data-i18n="mLabel"></label>
+          <input id="mLabel" type="text" maxlength="24" data-i18n-ph="mLabelPh">
+          <span class="lbl" data-i18n="mAlliance"></span>
+          <div class="seg">
+            <label><input type="radio" name="mAlliance" value="red"><span data-i18n="ally_red"></span></label>
+            <label><input type="radio" name="mAlliance" value="blue"><span data-i18n="ally_blue"></span></label>
+          </div>
+          <div class="teamPick">
+            <label class="lbl" for="mUs" data-i18n="mUs"></label>
+            <select id="mUs"></select>
+            <div class="chips" id="usChips"></div>
+            <div class="row" style="margin-top:6px"><button class="btn sm" id="btnEditUs" data-i18n="editProfile"></button></div>
+          </div>
+          <div class="teamPick pa">
+            <label class="lbl" for="mPartner" data-i18n="mPartner"></label>
+            <select id="mPartner"></select>
+            <div class="chips" id="paChips"></div>
+            <div class="row" style="margin-top:6px"><button class="btn sm" id="btnEditPa" data-i18n="editProfile"></button><button class="btn sm" id="btnNewPa" data-i18n="newPartner"></button></div>
+          </div>
+          <label class="lbl" for="mNotes" data-i18n="mNotes"></label>
+          <textarea id="mNotes" rows="3" data-i18n-ph="mNotesPh"></textarea>
+          <p class="note" data-i18n="mHint"></p>
         </div>
-        <div class="rp prp" id="plRp"></div>
-        <div class="pgrid">
-          <div class="pmap"><canvas id="planMap" width="600" height="600"></canvas><div class="slegend" id="planLegend"></div></div>
-          <div id="plSections"></div>
+
+        <div class="panel" id="sheet">
+          <div class="sheetHead">
+            <div><h2 id="pTitle"></h2><div class="teams" id="pTeams"></div></div>
+            <div class="score" id="pScore"></div>
+          </div>
+          <div class="rp" id="pRp"></div>
+          <div class="sheetGrid">
+            <div><canvas id="planMap" width="600" height="600"></canvas><div class="legend" id="pLegend"></div></div>
+            <div>
+              <div class="rcards" id="pRobots"></div>
+              <h3 data-i18n="secAlliance"></h3>
+              <ul class="alist" id="pAlliance"></ul>
+              <div id="pNotesWrap" class="hidden"><h3 data-i18n="mNotes"></h3><p class="note" id="pNotes" style="white-space:pre-wrap"></p></div>
+            </div>
+          </div>
+          <div class="actions noprint">
+            <button class="btn go" id="btnShare" data-i18n="share"></button>
+            <button class="btn" id="btnPrint" data-i18n="print"></button>
+            <button class="btn" id="btnAnim" data-i18n="anim"></button>
+            <span class="note" id="animNote"></span>
+          </div>
+          <div id="shareBox" class="hidden noprint"><input id="shareUrl" type="text" readonly aria-label="Link"><p class="note" data-i18n="shareHint"></p></div>
+          <p class="note" data-i18n="modelNote"></p>
         </div>
-        <div class="pfoot"><button class="btn go" id="btnTryPlan" data-i18n="tryPlan"></button><button class="btn" id="btnTryAlliance" data-i18n="tryAlliance"></button><span class="note" data-i18n="plDisclaimer"></span></div>
       </div>
     </section>
 
-    <h2 class="sectionTitle" id="settings" data-i18n="settingsTitle"></h2>
-
-    <div class="layout">
-      <section class="panel">
-        <div class="tabs" role="tablist">
-          <button class="on" data-tab="tLaunch" role="tab" data-i18n="tabLaunch"></button>
-          <button data-tab="tRobot" role="tab" data-i18n="tabRobot"></button>
-          <button data-tab="tGame" role="tab" data-i18n="tabGame"></button>
-        </div>
-
-        <div class="tab on" id="tLaunch">
-          <div id="formLaunch"></div>
-          <div class="stat" id="velStat"></div>
-        </div>
-
-        <div class="tab" id="tRobot">
-          <span class="lbl" data-i18n="lblDrive"></span>
-          <div class="seg" role="radiogroup">
-            <label><input type="radio" name="drive" value="mecanum"><span>Mecanum Drive</span></label>
-            <label><input type="radio" name="drive" value="tank"><span>Tank Drive</span></label>
-          </div>
-          <p class="hint" id="driveHint"></p>
-          <span class="lbl" data-i18n="lblIntake"></span>
-          <div class="seg" role="radiogroup">
-            <label><input type="radio" name="intakeMode" value="auto"><span data-i18n="intakeAuto"></span></label>
-            <label><input type="radio" name="intakeMode" value="manual"><span data-i18n="intakeManual"></span></label>
-            <label><input type="radio" name="intakeMode" value="none"><span data-i18n="intakeNone"></span></label>
-          </div>
-          <p class="hint" id="intakeHint"></p>
-          <span class="lbl" data-i18n="lblPick"></span>
-          <div class="seg" role="radiogroup">
-            <label><input type="radio" name="pickTypes" value="both"><span data-i18n="pickBoth"></span></label>
-            <label><input type="radio" name="pickTypes" value="pollen"><span data-i18n="pickPollen"></span></label>
-            <label><input type="radio" name="pickTypes" value="nectar"><span data-i18n="pickNectar"></span></label>
-          </div>
-          <p class="hint" id="pickHint"></p>
-          <div id="formRobot"></div>
-        </div>
-
-        <div class="tab" id="tGame">
-          <span class="lbl" data-i18n="lblBots"></span>
-          <div class="seg" role="radiogroup">
-            <label><input type="radio" name="bots" value="none"><span data-i18n="botsNone"></span></label>
-            <label><input type="radio" name="bots" value="partner"><span data-i18n="botsPartner"></span></label>
-            <label><input type="radio" name="bots" value="rivals"><span data-i18n="botsRivals"></span></label>
-            <label><input type="radio" name="bots" value="full"><span data-i18n="botsFull"></span></label>
-          </div>
-          <span class="lbl" style="margin-top:12px" data-i18n="lblLevel"></span>
-          <div class="seg" role="radiogroup">
-            <label><input type="radio" name="level" value="easy"><span data-i18n="lvlEasy"></span></label>
-            <label><input type="radio" name="level" value="normal"><span data-i18n="lvlNormal"></span></label>
-            <label><input type="radio" name="level" value="hard"><span data-i18n="lvlHard"></span></label>
-          </div>
-          <div style="height:10px"></div>
-          <div id="formGame"></div>
-          <label class="check"><input type="checkbox" id="optPreview"><span data-i18n="optPreview"></span></label>
-          <label class="check"><input type="checkbox" id="optPractice"><span data-i18n="optPractice"></span></label>
-          <p class="hint" style="min-height:0" data-i18n="tipHint"></p>
-          <button class="btn" id="btnDefaults" data-i18n="resetAll"></button>
-        </div>
-      </section>
-
-      <div>
-        <section class="panel">
-          <h2 data-i18n="chartTitle"></h2>
-          <canvas id="chart" width="760" height="330"></canvas>
-          <div class="legend">
-            <span><i class="dot" style="background:#f2c200"></i>POLLEN (2.8″, 25 g)</span>
-            <span><i class="dot" style="background:#ff4a4a"></i>NECTAR (3.6″, 45 g)</span>
-            <span><i class="dot" style="background:var(--chart-cell)"></i><span data-i18n="legCell"></span></span>
-          </div>
-          <div class="note" id="chartNote"></div>
-        </section>
+    <!-- ===== COMPARADOR ===== -->
+    <section class="view hidden" id="vCompare">
+      <div class="panel">
+        <h2 data-i18n="cmpTitle"></h2>
+        <p class="note" id="cmpHead"></p>
+        <div class="scroll"><table class="t" id="cmpTable"></table></div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" id="btnBestPlan" data-i18n="useBest"></button></div>
+        <h3 data-i18n="ppmTitle"></h3>
+        <p class="note" data-i18n="ppmNote"></p>
+        <div class="ppm" id="ppm"></div>
       </div>
-    </div>
-
-    <h2 class="sectionTitle" id="match" data-i18n="matchTitle"></h2>
-    <section class="panel mstart">
-      <p data-i18n="matchIntro"></p>
-      <button class="btn go" id="btnStart" data-i18n="start"></button>
     </section>
-      <div class="split">
-        <section class="panel">
-          <h2 data-i18n="controlsTitle"></h2>
-          <div class="keys" id="keysBox"></div>
-          <p class="note" style="margin-top:10px" id="padNote"></p>
-        </section>
-        <section class="panel">
-          <h2 data-i18n="pointsTitle"></h2>
-          <table class="pts">
-            <tr><td data-i18n="ptTip"></td><td>20</td></tr>
-            <tr><td data-i18n="ptCell"></td><td>2 <span data-i18n="each"></span></td></tr>
-            <tr><td data-i18n="ptBottom"></td><td>5</td></tr>
-            <tr><td data-i18n="ptOwned"></td><td>2 <span data-i18n="each"></span></td></tr>
-            <tr><td data-i18n="ptGarden"></td><td>1 <span data-i18n="each"></span></td></tr>
-            <tr><td data-i18n="ptPark"></td><td>5</td></tr>
-          </table>
-          <p class="note" data-i18n="ptsNote"></p>
-        </section>
+
+    <!-- ===== EQUIPOS ===== -->
+    <section class="view hidden" id="vTeams">
+      <div class="panel">
+        <h2 data-i18n="teamsTitle"></h2>
+        <p class="note" data-i18n="teamsNote"></p>
+        <div class="row">
+          <button class="btn go" id="btnNewTeam" data-i18n="newTeam"></button>
+          <button class="btn" id="btnExport" data-i18n="export"></button>
+          <label class="btn" style="display:inline-flex;align-items:center"><span data-i18n="import"></span><input type="file" id="fileImport" accept="application/json,.json" class="hidden"></label>
+        </div>
+        <div class="tlist" id="teamList"></div>
       </div>
+    </section>
+
+    <!-- ===== LANZADOR ===== -->
+    <section class="view hidden" id="vLauncher">
+      <div class="calGrid">
+        <div class="panel">
+          <h2 data-i18n="calTitle"></h2>
+          <p class="note" data-i18n="calIntro"></p>
+          <div class="geo">
+            <div class="fld"><label for="cal_flyD" data-i18n="calFlyD"></label><input id="cal_flyD" type="number" min="30" max="200" step="1"></div>
+            <div class="fld"><label for="cal_h" data-i18n="calH"></label><input id="cal_h" type="number" min="2" max="30" step="0.5"></div>
+            <div class="fld"><label for="cal_angle" data-i18n="calAngle"></label><input id="cal_angle" type="number" min="20" max="85" step="1"></div>
+          </div>
+          <h3 data-i18n="calShots"></h3>
+          <div class="scroll"><table class="t"><thead><tr><th data-i18n="calD"></th><th>RPM</th><th data-i18n="calMade"></th><th data-i18n="calAtt"></th><th>%</th><th></th></tr></thead><tbody id="calRows"></tbody></table></div>
+          <div class="row" style="margin-top:10px">
+            <button class="btn sm" id="calAdd" data-i18n="calAdd"></button>
+            <button class="btn sm ghost" id="calExample" data-i18n="calExample"></button>
+            <button class="btn sm ghost" id="calClear" data-i18n="calClear"></button>
+          </div>
+        </div>
+        <div class="panel">
+          <h2 data-i18n="calOut"></h2>
+          <canvas id="calChart" width="640" height="300"></canvas>
+          <div id="calResult"></div>
+          <div class="row"><button class="btn" id="calApply" data-i18n="calApplyBtn"></button><button class="btn" id="calCopy" data-i18n="calCopy"></button></div>
+          <pre id="calCode"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== CRONÓMETRO ===== -->
+    <section class="view hidden" id="vTimer">
+      <div class="timerGrid">
+        <div class="panel">
+          <h2 data-i18n="timerTitle"></h2>
+          <label class="lbl" for="tTeam" data-i18n="tTeam"></label>
+          <select id="tTeam"></select>
+          <div class="clock" id="tCur">0.0 s</div>
+          <p class="note" style="text-align:center;min-height:3em" id="tCurInfo"></p>
+          <div class="tpad">
+            <button class="btn go big" id="tNew"></button>
+            <button class="btn" id="tLoaded" data-i18n="tLoaded"></button>
+            <button class="btn" id="tUndo" data-i18n="tUndo"></button>
+            <button class="btn in" id="tIn" data-i18n="tIn"></button>
+            <button class="btn miss" id="tMiss" data-i18n="tMiss"></button>
+          </div>
+          <div class="row" style="margin-top:12px"><button class="btn" id="tEnd" data-i18n="tEndBtn"></button></div>
+          <div id="tLive"></div>
+          <p class="note" data-i18n="timerHow"></p>
+        </div>
+        <div class="panel">
+          <h2 data-i18n="tHistTitle"></h2>
+          <div id="tHist"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="foot noprint"><span class="note" data-i18n="footNote"></span><button class="btn sm ghost" id="btnReset" data-i18n="resetAll"></button></div>
   </div>
 </div>
 
-<!-- ======================= GAME ======================= -->
+<dialog id="teamDlg">
+  <form class="dlgIn" method="dialog">
+    <h2 id="dlgTitle"></h2>
+    <p class="note" data-i18n="dlgNote"></p>
+    <div class="form" id="dlgForm"></div>
+    <div class="dlgBtns">
+      <button class="btn ghost danger" id="dlgDelete" data-i18n="del"></button>
+      <button class="btn" id="dlgCancel" data-i18n="cancel"></button>
+      <button class="btn go" id="dlgSave" data-i18n="save"></button>
+    </div>
+  </form>
+</dialog>
+<div id="flash" role="status" aria-live="polite"></div>
+
+<!-- ===== ANIMACIÓN 3D DEL PLAN ===== -->
 <div id="game" class="hidden">
   <div id="hudTop" class="hud">
-    <img src="logo.png" alt="">
-    <div class="pill"><div class="lab" data-i18n="hudTime"></div><div id="timer">2:00</div><div id="phaseLab">TELEOP</div></div>
-    <div class="pill"><div class="lab" data-i18n="hudRed"></div><div id="scoreRed">0</div><div id="tipLab" style="font-size:12.5px">TIPS 0</div></div>
-    <div class="pill"><div class="lab" data-i18n="hudBlue"></div><div id="scoreBlue">0</div><div id="tipLabB" style="font-size:12.5px">TIPS 0</div></div>
+    <div class="pill"><div class="lab" data-i18n="hudTime"></div><div id="timer">0:30</div><div id="phaseLab">AUTO</div></div>
+    <div class="pill"><div class="lab" data-i18n="hudAlliance"></div><div id="scoreRed">0</div><div id="tipLab" style="font-size:12.5px">TIPS 0</div></div>
   </div>
-  <div id="hudLeft" class="hud">
-    <div class="pill">
-      <div class="lab" data-i18n="hudLoad"></div>
-      <div class="held" id="heldBox"></div>
-      <div class="kv"><span data-i18n="hudIntake"></span><b id="intakeLab">ON</b></div>
-      <div class="kv"><span data-i18n="hudDrive"></span><b id="driveLab">–</b></div>
-      <div class="kv"><span data-i18n="hudSpeed"></span><b id="spdLab">0.00 m/s</b></div>
-      <div class="kv"><span data-i18n="hudAction"></span><b id="actLab">–</b></div>
-    </div>
-    <div class="pill">
-      <div class="lab" data-i18n="hudLauncher"></div>
-      <div class="kv"><span>RPM</span><b id="rpmLab">–</b></div>
-      <div class="kv"><span data-i18n="hudVel"></span><b id="velLab">–</b></div>
-      <div class="kv"><span data-i18n="hudDist"></span><b id="distLab">–</b></div>
-      <div class="kv"><span data-i18n="hudPred"></span><b id="predLab">–</b></div>
-      <div class="kv"><span data-i18n="hudShots"></span><b id="shotLab">0 / 0</b></div>
-      <div class="kv"><span data-i18n="hudReserve"></span><b id="resLab">5</b></div>
-    </div>
-  </div>
+  <div id="robotsBox" class="hud"></div>
   <div id="hudRight" class="hud"><canvas id="minimap" width="440" height="440"></canvas></div>
+  <button class="btn sm" id="gameClose" data-i18n="closeAnim"></button>
   <div id="toasts"></div>
   <div id="bigmsg" class="hud"></div>
   <div id="camBar">
-    <div class="grp hidden" id="spdGrp"><span class="zl" data-i18n="speedLab"></span><button data-spd="1">1×</button><button data-spd="2">2×</button><button data-spd="4">4×</button></div>
+    <div class="grp" id="spdGrp"><span class="zl" data-i18n="speedLab"></span><button data-spd="1">1×</button><button data-spd="2">2×</button><button data-spd="4">4×</button></div>
     <div class="grp" id="camModes">
       <button data-cam="0" data-i18n="camPilot"></button>
       <button data-cam="1" data-i18n="camFollow"></button>
@@ -430,59 +449,41 @@
       <button data-cam="3" data-i18n="camAud"></button>
     </div>
     <div class="grp">
-      <button id="zoomOut" data-i18n-title="zoomOut">−</button>
+      <button id="zoomOut" aria-label="Zoom out">−</button>
       <span class="zl" id="zoomLab">100%</span>
-      <button id="zoomIn" data-i18n-title="zoomIn">+</button>
-      <button id="camReset" data-i18n-title="camReset">⟲</button>
+      <button id="zoomIn" aria-label="Zoom in">+</button>
+      <button id="camReset" aria-label="Reset view">⟲</button>
     </div>
   </div>
-  <div id="hudBottom" class="hud"></div>
-
+  <div id="hudBottom" class="hud" data-i18n="hudHelp3d"></div>
   <div id="pauseOv" class="overlay hidden">
-    <div class="modal" style="max-width:380px;text-align:center">
-      <div class="mhead" style="justify-content:center"><img src="logo.png" alt=""><h2 data-i18n="paused"></h2></div>
+    <div class="modal" style="max-width:360px;text-align:center">
+      <h2 data-i18n="paused"></h2>
       <div class="btns" style="flex-direction:column">
-        <button class="btn go" id="btnResume" style="font-size:20px" data-i18n="resume"></button>
+        <button class="btn go" id="btnResume" data-i18n="resume"></button>
         <button class="btn" id="btnRestart" data-i18n="restart"></button>
         <button class="btn" id="btnFinish" data-i18n="finish"></button>
-        <button class="btn" id="btnSettings" data-i18n="toSettings"></button>
+        <button class="btn" id="btnSettings" data-i18n="closeAnim"></button>
       </div>
     </div>
   </div>
-
   <div id="resultOv" class="overlay hidden">
     <div class="modal">
-      <div class="mhead"><img src="logo.png" alt=""><h2 data-i18n="resTitle"></h2></div>
-      <div class="winner" id="resWin"></div>
+      <h2 id="resWin"></h2>
       <div class="sub" id="resSub"></div>
-      <div class="rtabs" role="tablist">
-        <button class="on" data-rtab="resScore" role="tab" data-i18n="tabScore"></button>
-        <button data-rtab="resStrat" role="tab" data-i18n="tabStrat"></button>
-      </div>
-      <div class="rtab on" id="resScore">
-        <table class="res" id="resTable"></table>
-        <div class="rp" id="rpBox"></div>
-        <div class="note" id="resNote"></div>
-      </div>
-      <div class="rtab" id="resStrat">
-        <div class="strat">
-          <div><canvas id="stratMap" width="560" height="560"></canvas><div class="slegend" id="stratLegend"></div></div>
-          <div class="sstats" id="stratStats"></div>
-        </div>
-        <h3 class="sh" data-i18n="recHead"></h3>
-        <ol class="tips" id="stratTips"></ol>
-      </div>
+      <table class="res" id="resTable"></table>
+      <div class="rp" id="rpBox"></div>
+      <p class="note" id="resNote"></p>
       <div class="btns">
-        <button class="btn go" id="btnAgain" style="font-size:20px" data-i18n="again"></button>
-        <button class="btn" id="btnBack" data-i18n="changeSettings"></button>
+        <button class="btn go" id="btnAgain" data-i18n="again"></button>
+        <button class="btn" id="btnBack" data-i18n="closeAnim"></button>
       </div>
     </div>
   </div>
 </div>
 
-<script src="three.min.js"></script>
-<script>window.THREE||document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"><\/script>')</script>
 <script src="i18n.js"></script>
 <script src="sim.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
