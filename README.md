@@ -16,7 +16,7 @@ O bien, descarga el repositorio y abre `index.html` con doble clic (Chrome, Edge
 ## Qué incluye
 
 - **Parámetros de lanzamiento:** altura, ángulo, offset de mira, diámetro y RPM del flywheel, coeficiente de arrastre y desviaciones estándar de velocidad, ángulo y mira. Una gráfica lateral muestra a qué distancia conviene tirar.
-- **Parámetros del robot:** velocidad máxima (m/s), aceleración (m/s²), velocidad de giro y tiempo entre lanzamientos.
+- **Parámetros del robot:** velocidad máxima (m/s), aceleración (m/s²), velocidad de giro, tiempo entre lanzamientos, tiempo para agarrar cada pelota del piso y tiempo para colocar en una FLOWER.
 - **Tracción:** Mecanum Drive (se mueve en cualquier dirección) o Tank Drive (solo avanza/retrocede y gira, con orugas).
 - **Recolección:** automática (intake siempre encendido), manual (recoge solo mientras mantienes Shift/J) o sin recolección del piso (solo saca POLLEN de las FLOWERS).
 - **Bots opcionales:** compañero rojo, 2 rivales azules o match completo 2 vs 2, con nivel fácil, normal o difícil. Los bots recogen, lanzan a su HIVE, colocan NECTAR en las FLOWERS después de 1:00 y vuelven a hacer PARK al final.

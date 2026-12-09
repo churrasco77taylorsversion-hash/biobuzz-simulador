@@ -47,9 +47,9 @@ const ALLIANCE_ES = { red: 'roja', blue: 'azul' };
 // Bots: lanzador fijo y fiable; el nivel cambia velocidad y precisión
 const BOT_LAUNCH = { launchHeight: 12, launchAngle: 65, flyD: 90, rpm: 2350, aimOffset: 0 };
 const BOT_LEVELS = {
-  easy:   { speed: 0.9, accel: 2.5, turn: 150, aimSD: 3.0, velSD: 4, angSD: 2.0, fire: 0.9, think: 0.9, label: 'Fácil' },
-  normal: { speed: 1.3, accel: 3.5, turn: 210, aimSD: 1.5, velSD: 2, angSD: 1.0, fire: 0.6, think: 0.55, label: 'Normal' },
-  hard:   { speed: 1.7, accel: 4.5, turn: 270, aimSD: 0.6, velSD: 1, angSD: 0.5, fire: 0.4, think: 0.35, label: 'Difícil' },
+  easy:   { speed: 0.9, accel: 2.5, turn: 150, aimSD: 3.0, velSD: 4, angSD: 2.0, fire: 0.9, think: 0.9, grab: 0.4, place: 1.2, label: 'Fácil' },
+  normal: { speed: 1.3, accel: 3.5, turn: 210, aimSD: 1.5, velSD: 2, angSD: 1.0, fire: 0.6, think: 0.55, grab: 0.25, place: 0.8, label: 'Normal' },
+  hard:   { speed: 1.7, accel: 4.5, turn: 270, aimSD: 0.6, velSD: 1, angSD: 0.5, fire: 0.4, think: 0.35, grab: 0.15, place: 0.5, label: 'Difícil' },
 };
 
 // ============================================================ AJUSTES
@@ -70,6 +70,8 @@ const SPEC = {
     { k: 'accelMs', l: 'Aceleración (m/s²)', min: 0.5, max: 12, step: 0.1, d: 4 },
     { k: 'turnRate', l: 'Velocidad de giro máx. (°/s)', min: 45, max: 540, step: 5, d: 220 },
     { k: 'fireDelay', l: 'Tiempo entre lanzamientos (s)', min: 0.1, max: 2, step: 0.05, d: 0.4 },
+    { k: 'intakeTime', l: 'Tiempo para agarrar cada pelota del piso (s)', min: 0, max: 3, step: 0.05, d: 0.25 },
+    { k: 'placeTime', l: 'Tiempo para colocar en la FLOWER (s)', min: 0, max: 5, step: 0.1, d: 0.8 },
   ],
   game: [
     { k: 'tipMass', l: 'Masa en la CELL para provocar TIP (g)', min: 50, max: 400, step: 5, d: 150 },
@@ -460,15 +462,15 @@ function buildRobot(R) {
 // ============================================================ ESTADO DEL JUEGO
 let state = null;
 function makeRobot(color, x, y, h, opts) {
-  const R = { color, x, y, h, vx: 0, vy: 0, w: 0, held: [], intake: true, fireCd: 0, intakeCd: 0, flowerCd: 0, disabled: false,
+  const R = { color, x, y, h, vx: 0, vy: 0, w: 0, held: [], grab: null, place: null, intake: true, fireCd: 0, intakeCd: 0, flowerCd: 0, disabled: false,
     isPlayer: !!opts.player, isBot: !opts.player, name: opts.name };
   if (R.isPlayer) {
-    R.maxSpeed = S.maxSpeedMs * IN_PER_M; R.accel = S.accelMs * IN_PER_M; R.turnRate = S.turnRate; R.fireDelay = S.fireDelay;
+    R.maxSpeed = S.maxSpeedMs * IN_PER_M; R.accel = S.accelMs * IN_PER_M; R.turnRate = S.turnRate; R.fireDelay = S.fireDelay; R.intakeTime = S.intakeTime; R.placeTime = S.placeTime;
     R.drive = S.drive; R.intakeMode = S.intakeMode; R.intake = S.intakeMode === 'auto';
   } else {
     R.drive = 'mecanum'; R.intakeMode = 'auto';
     const L = BOT_LEVELS[S.botLevel] || BOT_LEVELS.normal; R.level = L;
-    R.maxSpeed = L.speed * IN_PER_M; R.accel = L.accel * IN_PER_M; R.turnRate = L.turn; R.fireDelay = L.fire;
+    R.maxSpeed = L.speed * IN_PER_M; R.accel = L.accel * IN_PER_M; R.turnRate = L.turn; R.fireDelay = L.fire; R.intakeTime = L.grab; R.placeTime = L.place;
     R.ai = { mode: 'idle', think: rand(0.1, 0.4), goal: null, stuckT: 0, escape: null };
   }
   return R;
@@ -633,6 +635,18 @@ function spawnNectar(color) {
 }
 
 // ============================================================ LANZADOR
+const loadCount = R => R.held.length + (R.grab ? 1 : 0);
+function startGrab(R, b) { // la pieza tarda R.intakeTime en entrar al robot
+  b.shot = null; b.owner = null;
+  if (R.intakeTime <= 0) { R.held.push(b); layoutContainers(); if (R.isPlayer) sfx('pick'); return; }
+  R.grab = { b, t: R.intakeTime, total: R.intakeTime };
+  b.where = 'grab'; R.mesh.add(b.mesh); placeGrabMesh(R);
+}
+function placeGrabMesh(R) {
+  const g = R.grab; if (!g) return;
+  const k = 1 - g.t / g.total;
+  g.b.mesh.position.set(10.8 - k * 6, 0, g.b.r + 1 + k * 9);
+}
 function robotForward(R) { return [Math.cos(R.h), Math.sin(R.h)]; }
 function launchParams(R) {
   if (R.isPlayer) return { launchHeight: S.launchHeight, launchAngle: S.launchAngle, flyD: S.flyD, rpm: state.rpm, aimOffset: S.aimOffset, velSD: S.velSD, angSD: S.angSD, aimSD: S.aimSD };
@@ -647,7 +661,7 @@ function launchVel(R, noisy) {
   return [v * Math.cos(pit) * Math.cos(yaw) + R.vx, v * Math.cos(pit) * Math.sin(yaw) + R.vy, v * Math.sin(pit)];
 }
 function launch(R) {
-  if (R.disabled || R.fireCd > 0 || !R.held.length) return false;
+  if (R.disabled || R.place || R.fireCd > 0 || !R.held.length) return false;
   const b = R.held.shift();
   const o = launchOrigin(R), v = launchVel(R, true);
   setFree(b, o[0], o[1], o[2], v[0], v[1], v[2]);
@@ -672,7 +686,15 @@ function placeInFlower(R) {
   const f = nearFlower(R);
   if (!f) { if (R.isPlayer) toast(tr('tFaceFlower'), ''); return false; }
   if (f.stack.length >= FLOWER_CAP) { if (R.isPlayer) toast(tr('tFlowerFull'), 'bad'); return false; }
+  if (R.place) return false;
+  if (R.placeTime > 0) { R.place = { f, t: R.placeTime, total: R.placeTime }; return true; }
+  finishPlace(R, f);
+  return true;
+}
+function finishPlace(R, f) {
+  if (f.stack.length >= FLOWER_CAP || !R.held.length) return;
   const b = R.held.shift(); f.stack.push(b);
+  R.flowerCd = 1.5; // no volver a sacarla enseguida con el intake
   if (R.isPlayer) state.stats.placed++;
   if (b.type === 'nectar' && !S.practice && state.t > 60) {
     state.fouls[R.color] += 20; state.foulLog[R.color].push(tr('foulG410'));
@@ -682,18 +704,31 @@ function placeInFlower(R) {
   return true;
 }
 function dropItem(R) {
-  if (R.disabled || !R.held.length) return;
+  if (R.disabled || R.place || !R.held.length) return;
   const b = R.held.shift(), [fx, fy] = robotForward(R);
   setFree(b, R.x + fx * (ROBOT_HALF + b.r + 0.6), R.y + fy * (ROBOT_HALF + b.r + 0.6), 6, R.vx + fx * 15, R.vy + fy * 15, 0);
   layoutContainers();
 }
-function cycleHeld(R) { if (R.held.length > 1) { R.held.push(R.held.shift()); layoutContainers(); } }
+function cycleHeld(R) { if (!R.place && R.held.length > 1) { R.held.push(R.held.shift()); layoutContainers(); } }
 const canControl = (R, b) => b.type === 'pollen' || b.color === R.color; // G408
 
 // ============================================================ MOVIMIENTO DE ROBOTS
 // cmd: { vx, vy } dirección deseada en el campo (magnitud ≤ 1) y turn (−1..1)
 function updateRobot(R, dt, cmd) {
   R.fireCd = Math.max(0, R.fireCd - dt); R.intakeCd = Math.max(0, R.intakeCd - dt); R.flowerCd = Math.max(0, R.flowerCd - dt);
+  if (R.grab) {
+    R.grab.t -= dt; placeGrabMesh(R);
+    if (R.grab.t <= 0) { R.held.push(R.grab.b); R.grab = null; layoutContainers(); if (R.isPlayer) sfx('pick'); }
+  }
+  if (R.place) {
+    if (R.disabled || !R.held.length || nearFlower(R) !== R.place.f) {
+      if (R.isPlayer && !R.disabled) toast(tr('tPlaceCancel'), 'bad');
+      R.place = null;
+    } else {
+      R.place.t -= dt;
+      if (R.place.t <= 0) { const f = R.place.f; R.place = null; finishPlace(R, f); }
+    }
+  }
   let tx = 0, ty = 0, tw = 0;
   if (!R.disabled) {
     let mx = cmd.vx, my = cmd.vy; const mag = Math.hypot(mx, my);
@@ -721,13 +756,13 @@ function updateRobot(R, dt, cmd) {
   });
   clampToWalls(R);
   // recoger POLLEN desde la base de una FLOWER
-  if (!R.disabled && R.intake && R.held.length < MAX_HELD && R.flowerCd <= 0) {
+  if (!R.disabled && R.intake && !R.grab && loadCount(R) < MAX_HELD && R.flowerCd <= 0) {
     const f = nearFlower(R);
     if (f) {
       let b = null;
       if (f.lower.length) b = f.lower.shift();
       else if (f.stack.length && f.stack[0].type === 'pollen') b = f.stack.shift();
-      if (b) { R.held.push(b); R.flowerCd = 0.55; layoutContainers(); if (R.isPlayer) sfx('pick'); }
+      if (b) { R.flowerCd = 0.15; layoutContainers(); startGrab(R, b); }
     }
   }
 }
@@ -802,9 +837,8 @@ function updateBalls(dt) {
       const dx = b.x - R.x, dy = b.y - R.y, lx = dx * cs + dy * sn, ly = -dx * sn + dy * cs, ext = ROBOT_HALF + b.r;
       if (Math.abs(lx) >= ext + 1.6 || Math.abs(ly) >= ext) continue;
       const ok = canControl(R, b);
-      if (R.intake && R.intakeMode !== 'none' && !R.disabled && lx > 0 && Math.abs(ly) < 7.5 && R.held.length < MAX_HELD && R.intakeCd <= 0 && ok && b.z < 6) {
-        removeFree(b); b.shot = null; b.owner = null; R.held.push(b); R.intakeCd = 0.14; layoutContainers();
-        if (R.isPlayer) sfx('pick');
+      if (R.intake && R.intakeMode !== 'none' && !R.disabled && lx > 0 && Math.abs(ly) < 7.5 && !R.grab && loadCount(R) < MAX_HELD && R.intakeCd <= 0 && ok && b.z < 6) {
+        removeFree(b); R.intakeCd = 0.05; startGrab(R, b);
         continue outer;
       }
       if (!ok && R.isPlayer && R.intakeMode !== 'none' && lx > 0 && Math.abs(ly) < 7.5 && R.intake && !b.warned) { b.warned = true; toast(tr('tG408'), 'bad'); }
@@ -884,7 +918,7 @@ function aiThink(R) {
     if (f) { A.mode = 'place'; A.flower = f; A.goal = flowerSpot(f); return; }
   }
   const shootable = R.held.filter(b => !(saveNectar && b.type === 'nectar')).length;
-  const target = R.held.length < MAX_HELD ? pickCollect(R, saveNectar) : null;
+  const target = loadCount(R) < MAX_HELD ? pickCollect(R, saveNectar) : null;
   const tDist = target ? dist(R, target.pos) : 1e9;
   if (shootable && (R.held.length >= MAX_HELD || !target || (shootable >= 2 && tDist > 45))) {
     const up = hive.tipping ? (hive.tipping.oldUp === 'A' ? 'B' : 'A') : hive.up;
@@ -965,11 +999,11 @@ function navWaypoint(R, gx, gy) { // rodear las patas del frame del HIVE
 }
 function aiControl(R, dt) {
   const A = R.ai, idle = { vx: 0, vy: 0, turn: 0 };
-  if (R.disabled) return idle;
+  if (R.disabled || R.place) return idle;
   A.think -= dt;
   if (A.mode === 'collect' && A.target && A.target.ball && A.target.ball.where !== 'free') A.think = 0;
   if (A.mode === 'collect' && A.target && A.target.flower) { const f = A.target.flower; if (!f.lower.length && !(f.stack.length && f.stack[0].type === 'pollen')) A.think = 0; }
-  if (R.held.length >= MAX_HELD && A.mode === 'collect') A.think = 0;
+  if (loadCount(R) >= MAX_HELD && A.mode === 'collect') A.think = 0;
   if (A.think <= 0 || !A.goal) { aiThink(R); A.think = R.level.think * rand(0.8, 1.3); }
   if (A.escape) {
     A.escape.t -= dt; if (A.escape.t <= 0) A.escape = null;
@@ -1003,7 +1037,7 @@ function aiControl(R, dt) {
     } else if (hive.up !== A.spotUp && !hive.tipping) A.think = 0;
     if (!R.held.length) A.think = 0;
   }
-  if (A.mode === 'place' && arrived && R.flowerCd <= 0) {
+  if (A.mode === 'place' && arrived && R.flowerCd <= 0 && !R.place) {
     const i = R.held.findIndex(b => b.type === 'nectar');
     if (i > 0) { const [b] = R.held.splice(i, 1); R.held.unshift(b); }
     if (i >= 0) placeInFlower(R);
@@ -1235,6 +1269,10 @@ function updateHud() {
   else { il.textContent = tr(R.intakeMode === 'manual' ? 'inManual' : 'inFlower') + (R.intake ? tr('inPicking') : 'Shift/J'); il.style.color = hc(R.intake ? 'good' : 'alt'); }
   $('driveLab').textContent = R.drive === 'tank' ? 'Tank' : 'Mecanum';
   $('spdLab').textContent = ms(Math.hypot(R.vx, R.vy)).toFixed(2) + ' m/s';
+  const al = $('actLab');
+  if (R.place) { al.textContent = tr('actPlace', { s: Math.max(0, R.place.t).toFixed(1) }); al.style.color = hc('alt'); }
+  else if (R.grab) { al.textContent = tr('actGrab', { s: Math.max(0, R.grab.t).toFixed(1) }); al.style.color = hc('good'); }
+  else { al.textContent = '–'; al.style.color = ''; }
   const v = launchSpeedIn(state.rpm, S.flyD);
   $('rpmLab').textContent = state.rpm; $('velLab').textContent = ms(v).toFixed(2) + ' m/s';
   const oc = openingCenter(state.hives[R.color]);
