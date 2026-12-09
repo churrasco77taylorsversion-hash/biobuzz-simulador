@@ -19,6 +19,8 @@ O bien, descarga el repositorio y abre `index.html` con doble clic (Chrome, Edge
 - **Parámetros del robot:** velocidad máxima (m/s), aceleración (m/s²), velocidad de giro, tiempo entre lanzamientos, tiempo para agarrar cada pelota del piso y tiempo para colocar en una FLOWER.
 - **Tracción:** Mecanum Drive (se mueve en cualquier dirección) o Tank Drive (solo avanza/retrocede y gira, con orugas).
 - **Recolección:** automática (intake siempre encendido), manual (recoge solo mientras mantienes Shift/J) o sin recolección del piso (solo saca POLLEN de las FLOWERS).
+- **Piezas que puede agarrar:** ambas, solo POLLEN o solo NECTAR.
+- **Estrategia al final del match:** mapa con el recorrido, tiros (limpios, fallos, borde) y recogidas, estadísticas (precisión, ciclos, distancia, tiempo detenido) y recomendaciones para el equipo.
 - **Bots opcionales:** compañero rojo, 2 rivales azules o match completo 2 vs 2, con nivel fácil, normal o difícil. Los bots recogen, lanzan a su HIVE, colocan NECTAR en las FLOWERS después de 1:00 y vuelven a hacer PARK al final.
 - **Campo 3D** con las medidas del manual: HIVE con TIP biestable, 4 FLOWERS, GARDENS, LOADING ZONES y elementos (40 POLLEN, NECTAR rojo y azul).
 - **Física del tiro** con gravedad y arrastre cuadrático; entrada limpia, rebote en el borde o fallo según el pentágono de la abertura de la CELL.

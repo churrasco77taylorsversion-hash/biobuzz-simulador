@@ -84,7 +84,7 @@ let S = loadSettings();
 function loadSettings() {
   const s = {};
   ALLSPEC.forEach(p => s[p.k] = p.d);
-  s.preview = true; s.practice = false; s.bots = 'none'; s.botLevel = 'normal'; s.drive = 'mecanum'; s.intakeMode = 'auto';
+  s.preview = true; s.practice = false; s.bots = 'none'; s.botLevel = 'normal'; s.drive = 'mecanum'; s.intakeMode = 'auto'; s.pickTypes = 'both';
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
     // ajustes antiguos en in/s → m/s
@@ -150,7 +150,7 @@ function initSetup() {
   $('optPreview').checked = S.preview; $('optPractice').checked = S.practice;
   $('optPreview').onchange = e => { S.preview = e.target.checked; saveSettings(); refreshSetup(); };
   $('optPractice').onchange = e => { S.practice = e.target.checked; saveSettings(); refreshSetup(); };
-  [['drive', 'drive'], ['intakeMode', 'intakeMode'], ['bots', 'bots'], ['level', 'botLevel']].forEach(([name, key]) => {
+  [['drive', 'drive'], ['intakeMode', 'intakeMode'], ['pickTypes', 'pickTypes'], ['bots', 'bots'], ['level', 'botLevel']].forEach(([name, key]) => {
     document.querySelectorAll(`input[name=${name}]`).forEach(r => {
       r.checked = r.value === S[key];
       r.onchange = () => { if (r.checked) { S[key] = r.value; saveSettings(); refreshSetup(); } };
@@ -227,11 +227,12 @@ function refreshSetup() {
   $('chips').innerHTML = [
     `<b>${ms(v).toFixed(2)} m/s</b> ${tr('chipShot')}`,
     `<b>${S.drive === 'tank' ? 'Tank' : 'Mecanum'}</b> · ${S.maxSpeedMs.toFixed(2)} m/s`,
-    tr('chipIntake')[S.intakeMode] || '',
+    (tr('chipIntake')[S.intakeMode] || '') + (tr('chipPick')[S.pickTypes] || ''),
     `<b>${tr('chipBots')[S.bots]}</b>${S.bots === 'none' ? '' : ' · ' + lvl}`,
   ].map(x => `<span class="chip">${x}</span>`).join('');
   $('driveHint').textContent = tr(S.drive === 'tank' ? 'hintTank' : 'hintMecanum');
   $('intakeHint').textContent = tr('hintIntake')[S.intakeMode];
+  $('pickHint').textContent = tr('hintPick')[S.pickTypes];
   renderKeys();
   const cs = getComputedStyle(document.documentElement), cv = n => cs.getPropertyValue(n).trim();
   const cGrid = cv('--chart-grid') || '#26305a', cText = cv('--chart-text') || '#9aa6c8', cCell = cv('--chart-cell') || '#4ade80';
@@ -465,10 +466,10 @@ function makeRobot(color, x, y, h, opts) {
   const R = { color, x, y, h, vx: 0, vy: 0, w: 0, held: [], grab: null, place: null, intake: true, fireCd: 0, intakeCd: 0, flowerCd: 0, disabled: false,
     isPlayer: !!opts.player, isBot: !opts.player, name: opts.name };
   if (R.isPlayer) {
-    R.maxSpeed = S.maxSpeedMs * IN_PER_M; R.accel = S.accelMs * IN_PER_M; R.turnRate = S.turnRate; R.fireDelay = S.fireDelay; R.intakeTime = S.intakeTime; R.placeTime = S.placeTime;
+    R.maxSpeed = S.maxSpeedMs * IN_PER_M; R.accel = S.accelMs * IN_PER_M; R.turnRate = S.turnRate; R.fireDelay = S.fireDelay; R.intakeTime = S.intakeTime; R.placeTime = S.placeTime; R.pickTypes = S.pickTypes;
     R.drive = S.drive; R.intakeMode = S.intakeMode; R.intake = S.intakeMode === 'auto';
   } else {
-    R.drive = 'mecanum'; R.intakeMode = 'auto';
+    R.drive = 'mecanum'; R.intakeMode = 'auto'; R.pickTypes = 'both';
     const L = BOT_LEVELS[S.botLevel] || BOT_LEVELS.normal; R.level = L;
     R.maxSpeed = L.speed * IN_PER_M; R.accel = L.accel * IN_PER_M; R.turnRate = L.turn; R.fireDelay = L.fire; R.intakeTime = L.grab; R.placeTime = L.place;
     R.ai = { mode: 'idle', think: rand(0.1, 0.4), goal: null, stuckT: 0, escape: null };
@@ -493,6 +494,7 @@ function freshState() {
     reserve: { red: 5, blue: 5 }, pendingNectar: [],
     fouls: { red: 0, blue: 0 }, foulLog: { red: [], blue: [] },
     stats: { shots: 0, clear: 0, rim: 0, placed: 0 },
+    track: { pts: [], shots: [], picks: [], places: [], dist: 0, idle: 0, own: 0, play: 0, sample: 0, last: null },
     unlocked: false, preview: true, rpm: 3000,
   };
 }
@@ -534,9 +536,9 @@ function setupMatch() {
     state.hives.blue.cells.B.items.push(newBall('nectar', 'blue'));
   }
   // Pre-carga: cada robot presente lleva 4 POLLEN; cada robot ausente deja 4 POLLEN en su LOADING ZONE
-  state.robots.forEach(R => { for (let i = 0; i < 4; i++) R.held.push(P()); });
+  state.robots.forEach(R => { if (R.pickTypes !== 'nectar') for (let i = 0; i < 4; i++) R.held.push(P()); });
   ['red', 'blue'].forEach(col => {
-    const absent = 2 - state.robots.filter(R => R.color === col).length;
+    const absent = 2 - state.robots.filter(R => R.color === col && R.pickTypes !== 'nectar').length;
     for (let a = 0; a < absent; a++) for (let i = 0; i < 4; i++) {
       const x = col === 'red' ? 1.5 + a * 2.9 : 142.5 - a * 2.9, y = col === 'red' ? 32.3 + i * 2.9 : 103.3 + i * 2.9;
       setFree(P(), x, y, 1.4);
@@ -637,6 +639,7 @@ function spawnNectar(color) {
 // ============================================================ LANZADOR
 const loadCount = R => R.held.length + (R.grab ? 1 : 0);
 function startGrab(R, b) { // la pieza tarda R.intakeTime en entrar al robot
+  if (R.isPlayer) trackPick(R, b);
   b.shot = null; b.owner = null;
   if (R.intakeTime <= 0) { R.held.push(b); layoutContainers(); if (R.isPlayer) sfx('pick'); return; }
   R.grab = { b, t: R.intakeTime, total: R.intakeTime };
@@ -665,7 +668,8 @@ function launch(R) {
   const b = R.held.shift();
   const o = launchOrigin(R), v = launchVel(R, true);
   setFree(b, o[0], o[1], o[2], v[0], v[1], v[2]);
-  b.shot = 'pending'; b.owner = R;
+  b.shot = 'pending'; b.owner = R; b.rec = null;
+  if (R.isPlayer) trackShot(R, b);
   if (R.isPlayer) state.stats.shots++;
   R.fireCd = R.fireDelay; layoutContainers();
   if (R.isPlayer) sfx('shoot');
@@ -694,6 +698,7 @@ function placeInFlower(R) {
 function finishPlace(R, f) {
   if (f.stack.length >= FLOWER_CAP || !R.held.length) return;
   const b = R.held.shift(); f.stack.push(b);
+  if (R.isPlayer) trackPlace(R, b);
   R.flowerCd = 1.5; // no volver a sacarla enseguida con el intake
   if (R.isPlayer) state.stats.placed++;
   if (b.type === 'nectar' && !S.practice && state.t > 60) {
@@ -711,6 +716,7 @@ function dropItem(R) {
 }
 function cycleHeld(R) { if (!R.place && R.held.length > 1) { R.held.push(R.held.shift()); layoutContainers(); } }
 const canControl = (R, b) => b.type === 'pollen' || b.color === R.color; // G408
+const canPick = (R, b) => R.pickTypes === 'both' || !R.pickTypes || R.pickTypes === b.type; // mecanismo del equipo
 
 // ============================================================ MOVIMIENTO DE ROBOTS
 // cmd: { vx, vy } dirección deseada en el campo (magnitud ≤ 1) y turn (−1..1)
@@ -756,7 +762,7 @@ function updateRobot(R, dt, cmd) {
   });
   clampToWalls(R);
   // recoger POLLEN desde la base de una FLOWER
-  if (!R.disabled && R.intake && !R.grab && loadCount(R) < MAX_HELD && R.flowerCd <= 0) {
+  if (!R.disabled && R.intake && R.pickTypes !== 'nectar' && !R.grab && loadCount(R) < MAX_HELD && R.flowerCd <= 0) {
     const f = nearFlower(R);
     if (f) {
       let b = null;
@@ -801,6 +807,7 @@ function updateBalls(dt) {
         const hit = checkOpenings(px, py, pz, b.x, b.y, b.z, b.r);
         if (hit) {
           const byPlayer = b.owner === player;
+          if (b.rec && b.rec.res === 'pending') b.rec.res = hit.res === 'clear' ? (hit.hive.color === b.owner.color ? 'clean' : 'rival') : hit.res;
           if (hit.res === 'clear') {
             if (b.shot === 'pending' && byPlayer) { state.stats.clear++; toast(tr(hit.hive.color === player.color ? 'tClean' : 'tRivalCell'), hit.hive.color === player.color ? 'good' : 'bad'); }
             b.shot = 'done'; enterCell(b, hit.hive); if (byPlayer) sfx('score'); continue;
@@ -815,6 +822,7 @@ function updateBalls(dt) {
       }
       if (b.z < b.r) {
         b.z = b.r; b.shot = b.shot === 'pending' ? 'done' : b.shot;
+        if (b.rec && b.rec.res === 'pending') b.rec.res = 'miss';
         b.vz = Math.abs(b.vz) > 25 ? -b.vz * 0.35 : 0;
         b.vx *= 0.7; b.vy *= 0.7;
       }
@@ -837,7 +845,7 @@ function updateBalls(dt) {
       const dx = b.x - R.x, dy = b.y - R.y, lx = dx * cs + dy * sn, ly = -dx * sn + dy * cs, ext = ROBOT_HALF + b.r;
       if (Math.abs(lx) >= ext + 1.6 || Math.abs(ly) >= ext) continue;
       const ok = canControl(R, b);
-      if (R.intake && R.intakeMode !== 'none' && !R.disabled && lx > 0 && Math.abs(ly) < 7.5 && !R.grab && loadCount(R) < MAX_HELD && R.intakeCd <= 0 && ok && b.z < 6) {
+      if (R.intake && R.intakeMode !== 'none' && !R.disabled && lx > 0 && Math.abs(ly) < 7.5 && !R.grab && loadCount(R) < MAX_HELD && R.intakeCd <= 0 && ok && canPick(R, b) && b.z < 6) {
         removeFree(b); R.intakeCd = 0.05; startGrab(R, b);
         continue outer;
       }
@@ -1046,6 +1054,26 @@ function aiControl(R, dt) {
   if (A.mode === 'park' && dGoal < 2) return idle;
   return cmd;
 }
+
+// ============================================================ REGISTRO DEL RECORRIDO (para la estrategia)
+const elapsed = () => (S.practice ? state.t : MATCH_TIME - state.t);
+function trackStep(dt) {
+  const T = state.track, P = state.player;
+  if (T.last) T.dist += Math.hypot(P.x - T.last.x, P.y - T.last.y);
+  T.last = { x: P.x, y: P.y };
+  T.play += dt;
+  if (Math.hypot(P.vx, P.vy) < 4 && !P.grab && !P.place) T.idle += dt;
+  if (P.color === 'red' ? P.x < 72 : P.x > 72) T.own += dt;
+  T.sample -= dt;
+  if (T.sample <= 0) { T.sample = 0.2; T.pts.push([P.x, P.y, elapsed()]); }
+}
+function trackPick(R, b) { const T = state.track; T.picks.push({ x: b.x, y: b.y, t: elapsed(), type: b.type }); }
+function trackShot(R, b) {
+  const T = state.track, oc = openingCenter(state.hives[R.color]);
+  b.rec = { x: R.x, y: R.y, t: elapsed(), d: Math.hypot(oc[0] - R.x, oc[1] - R.y), res: 'pending' };
+  T.shots.push(b.rec);
+}
+function trackPlace(R, b) { state.track.places.push({ x: R.x, y: R.y, t: elapsed(), type: b.type }); }
 
 // ============================================================ PUNTAJE
 function computeScore() {
@@ -1321,6 +1349,7 @@ function drawMinimap() {
 }
 
 // ============================================================ BUCLE PRINCIPAL
+let autopilot = false; // solo para pruebas (__sim.autopilot)
 let lastT = 0, acc = 0, running = false, paused = false, lastBeep = 4;
 function startGame() {
   $('setup').classList.add('hidden'); $('game').classList.remove('hidden');
@@ -1362,10 +1391,11 @@ function step(dt) {
   if (state.phase === 'play' || state.phase === 'settle') {
     const playing = state.phase === 'play';
     state.robots.forEach(R => {
-      const cmd = !playing ? { vx: 0, vy: 0, turn: 0 } : R.isPlayer ? readInput() : aiControl(R, dt);
+      const cmd = !playing ? { vx: 0, vy: 0, turn: 0 } : R.isPlayer && !autopilot ? readInput() : aiControl(R, dt);
       updateRobot(R, dt, cmd);
     });
     robotCollisions();
+    if (playing) trackStep(dt);
     updateBalls(dt);
     Object.values(state.hives).forEach(h => updateHive(h, dt));
     state.pendingNectar.forEach(p => p.t -= dt);
@@ -1415,7 +1445,113 @@ function showResults() {
   $('rpBox').innerHTML = rp.map(([label, on]) => `<span class="${on ? 'on' : ''}">${on ? '✔ ' : ''}${label}</span>`).join('');
   const fl = state.foulLog.red.length ? `<b style="color:var(--score-red)">${tr('redFouls', { f: state.foulLog.red.join(', ') })}</b><br>` : '';
   $('resNote').innerHTML = fl + (hasBlueBots ? '' : tr('noRivals')) + tr('resNote');
+  renderStrategy();
+  showResTab('resScore');
   $('resultOv').classList.remove('hidden'); sfx('chime');
+}
+function showResTab(id) {
+  document.querySelectorAll('.rtabs button').forEach(b => b.classList.toggle('on', b.dataset.rtab === id));
+  document.querySelectorAll('.rtab').forEach(d => d.classList.toggle('on', d.id === id));
+  if (id === 'resStrat') drawStrategyMap();
+}
+
+// ============================================================ ESTRATEGIA
+function analyseMatch() {
+  const T = state.track, P = state.player, practice = S.practice;
+  const shots = T.shots.filter(x => x.res !== 'pending'), clean = shots.filter(x => x.res === 'clean');
+  const acc = shots.length ? Math.round(100 * clean.length / shots.length) : 0;
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const play = Math.max(1, T.play);
+  // mejor zona de tiro: celdas de 24 in
+  const cells = {};
+  clean.forEach(c => { const k = Math.floor(c.x / 24) + ',' + Math.floor(c.y / 24); (cells[k] = cells[k] || []).push(c); });
+  let best = null;
+  Object.values(cells).forEach(list => { if (!best || list.length > best.length) best = list; });
+  const bestSpot = best && best.length >= 2 ? { x: avg(best.map(c => c.x)), y: avg(best.map(c => c.y)), d: avg(best.map(c => c.d)), n: best.length } : null;
+  const misses = shots.filter(x => x.res === 'miss' || x.res === 'rim' || x.res === 'body');
+  const zoneOf = q => {
+    const mine = P.color === 'red' ? q.x < 48 : q.x > 96, theirs = P.color === 'red' ? q.x > 96 : q.x < 48;
+    return mine ? 'zMine' : theirs ? 'zTheirs' : q.y > 96 ? 'zAud' : q.y < 48 ? 'zRear' : 'zCenter';
+  };
+  const zc = {}; T.picks.forEach(q => { const z = zoneOf(q); zc[z] = (zc[z] || 0) + 1; });
+  const topZone = Object.keys(zc).sort((a, b) => zc[b] - zc[a])[0];
+  const parked = robotInZone(P, LOAD[P.color]);
+  const nectarPlaced = T.places.filter(x => x.type === 'nectar').length;
+  const rival = shots.filter(x => x.res === 'rival').length;
+  const fouls = state.foulLog[P.color].length;
+  // ciclos = rondas de anotación (tiros/colocaciones separados por más de 4 s)
+  const evs = T.shots.map(x => x.t).concat(T.places.map(x => x.t)).sort((a, b) => a - b);
+  const bursts = []; evs.forEach(t => { if (!bursts.length || t - bursts[bursts.length - 1].end > 4) bursts.push({ start: t, end: t }); else bursts[bursts.length - 1].end = t; });
+  const gaps = bursts.map((b, i) => b.start - (i ? bursts[i - 1].start : 0)).slice(1);
+  const nCyc = bursts.length, cyc = gaps.length ? avg(gaps) : (nCyc ? bursts[0].start : 0);
+  const stats = [
+    [tr('sShots'), `${shots.length} (${clean.length})`],
+    [tr('sAcc'), shots.length ? acc + '%' : '–'],
+    [tr('sCycles'), gaps.length ? `${nCyc} · ${cyc.toFixed(1)} s` : String(nCyc)],
+    [tr('sDist'), (T.dist / IN_PER_M).toFixed(1) + ' m'],
+    [tr('sIdle'), `${T.idle.toFixed(0)} s (${Math.round(100 * T.idle / play)}%)`],
+    [tr('sOwn'), Math.round(100 * T.own / play) + '%'],
+    [tr('sPicks'), `${T.picks.length} · ${T.places.length}`],
+  ];
+  const tips = [];
+  const add = (k, v) => tips.push(tr(k, v));
+  if (fouls) add('r_foul', { n: fouls });
+  if (!shots.length) add('r_noShots');
+  else if (shots.length >= 4 && acc < 50) add('r_lowAcc', { acc });
+  else if (acc >= 75) add('r_goodAcc', { acc });
+  if (bestSpot) add('r_bestSpot', { x: bestSpot.x.toFixed(0), y: bestSpot.y.toFixed(0), d: bestSpot.d.toFixed(0), n: bestSpot.n });
+  if (misses.length >= 2 && clean.length >= 2) {
+    const dm = avg(misses.map(x => x.d)), dcl = avg(clean.map(x => x.d));
+    if (dm > dcl + 10) add('r_far', { dm: dm.toFixed(0), dc: dcl.toFixed(0), lim: Math.round(dcl + 6) });
+  }
+  if (rival) add('r_rival', { n: rival });
+  if (nCyc >= 2 && cyc > 20) add('r_slowCycles', { s: cyc.toFixed(0), zone: tr(topZone || 'zCenter') });
+  else if (nCyc >= 3 && cyc <= 14) add('r_fastCycles', { s: cyc.toFixed(0) });
+  if (!practice && T.play > 100 && !parked) add('r_park');
+  if (!practice && T.play > 70 && !nectarPlaced && P.pickTypes !== 'pollen') add('r_nectar');
+  if (T.play > 60 && T.picks.length < 4 && P.intakeMode !== 'none') add('r_noPick', { n: T.picks.length });
+  if (T.idle / play > 0.25) add('r_idle', { s: T.idle.toFixed(0), p: Math.round(100 * T.idle / play) });
+  const bestOnTheirSide = bestSpot && (P.color === 'red' ? bestSpot.x > 72 : bestSpot.x < 72);
+  if (T.own / play < 0.7 && T.play > 20 && !bestOnTheirSide) add('r_oppHalf', { p: Math.round(100 - 100 * T.own / play) });
+  if (!tips.length) add('r_allGood');
+  return { stats, tips: tips.slice(0, 6), bestSpot };
+}
+let lastAnalysis = null;
+function renderStrategy() {
+  const A = lastAnalysis = analyseMatch();
+  $('stratStats').innerHTML = A.stats.map(([k, v]) => `<div class="kv2"><span>${k}</span><b>${v}</b></div>`).join('');
+  $('stratTips').innerHTML = A.tips.map(t => `<li>${t}</li>`).join('');
+  $('stratLegend').innerHTML = [['#3b82f6', tr('legPath')], ['#16a34a', tr('legClean')], ['#dc2626', tr('legMiss')], ['#f59e0b', tr('legRim')], ['#a855f7', tr('legRival')], ['#eab308', tr('legPick')]]
+    .map(([c, l]) => `<span><i class="dot" style="background:${c}"></i>${l}</span>`).join('') + (A.bestSpot ? `<span><i class="dot ring"></i>${tr('legBest')}</span>` : '');
+}
+function drawStrategyMap() {
+  const c = $('stratMap'), g = c.getContext('2d'), T = state.track, P = state.player;
+  const s = c.width / 152, o = 4 * s;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+  g.setTransform(s, 0, 0, s, o, o);
+  g.fillStyle = '#62666e'; g.fillRect(0, 0, 144, 144);
+  g.strokeStyle = 'rgba(255,255,255,.1)'; g.lineWidth = 0.4;
+  for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(i * 24, 0); g.lineTo(i * 24, 144); g.moveTo(0, i * 24); g.lineTo(144, i * 24); g.stroke(); }
+  const zr = (z, col) => { g.fillStyle = col; g.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0); };
+  zr(ZONES.loadRed, 'rgba(224,16,58,.45)'); zr(ZONES.loadBlue, 'rgba(42,106,232,.45)');
+  zr({ x0: 0, x1: 23, y0: 141, y1: 144 }, '#e0103a'); zr({ x0: 121, x1: 144, y0: 0, y1: 3 }, '#2a6ae8');
+  g.fillStyle = '#9aa1aa'; LEG_X.forEach(x => g.fillRect(x - 1, LEG_Y0, 2, LEG_Y1 - LEG_Y0));
+  g.fillStyle = 'rgba(224,16,58,.55)'; g.fillRect(50, 60, 20, 24); g.fillStyle = 'rgba(42,106,232,.55)'; g.fillRect(74, 60, 20, 24);
+  state.flowers.forEach(f => { g.fillStyle = '#ff8fb1'; g.beginPath(); g.arc(f.x, f.y, 4, 0, 7); g.fill(); });
+  // recorrido: azul (inicio) → naranja (final)
+  const pts = T.pts, n = pts.length;
+  g.lineWidth = 1.3; g.lineCap = 'round';
+  for (let i = 1; i < n; i++) {
+    const k = i / n, r = Math.round(59 + k * (249 - 59)), gg = Math.round(130 + k * (115 - 130)), b = Math.round(246 + k * (22 - 246));
+    g.strokeStyle = `rgba(${r},${gg},${b},.9)`; g.beginPath(); g.moveTo(pts[i - 1][0], pts[i - 1][1]); g.lineTo(pts[i][0], pts[i][1]); g.stroke();
+  }
+  if (n) { g.fillStyle = '#3b82f6'; g.beginPath(); g.arc(pts[0][0], pts[0][1], 2.4, 0, 7); g.fill(); }
+  T.picks.forEach(q => { g.fillStyle = '#eab308'; g.save(); g.translate(q.x, q.y); g.rotate(Math.PI / 4); g.fillRect(-1.3, -1.3, 2.6, 2.6); g.restore(); });
+  const SC = { clean: '#16a34a', miss: '#dc2626', rim: '#f59e0b', body: '#f59e0b', rival: '#a855f7', pending: '#9ca3af' };
+  T.shots.forEach(q => { g.fillStyle = SC[q.res] || '#9ca3af'; g.strokeStyle = '#fff'; g.lineWidth = 0.5; g.beginPath(); g.arc(q.x, q.y, 2.2, 0, 7); g.fill(); g.stroke(); });
+  if (lastAnalysis && lastAnalysis.bestSpot) { const b = lastAnalysis.bestSpot; g.strokeStyle = '#fde047'; g.lineWidth = 1.4; g.setLineDash([2, 1.5]); g.beginPath(); g.arc(b.x, b.y, 9, 0, 7); g.stroke(); g.setLineDash([]); }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `${4.5 * s}px sans-serif`; g.textAlign = 'center';
+  g.fillText(tr('audience'), c.width / 2, c.height - 0.8 * s); g.textAlign = 'left';
 }
 
 function render() {
@@ -1469,6 +1605,7 @@ $('btnFinish').onclick = finishEarly;
 $('btnSettings').onclick = backToSetup;
 $('btnAgain').onclick = () => newMatch();
 $('btnBack').onclick = backToSetup;
+document.querySelectorAll('.rtabs button').forEach(b => { b.onclick = () => showResTab(b.dataset.rtab); });
 function backToSetup() {
   paused = false; $('pauseOv').classList.add('hidden'); $('resultOv').classList.add('hidden');
   if (state) state.phase = 'idle';
@@ -1480,6 +1617,7 @@ function backToSetup() {
 window.__sim = {
   get state() { return state; }, S: () => S, keys, cam,
   advance(sec) { const h = 1 / 240; for (let i = 0; i < sec / h; i++) step(h); updateCamera(1); render(); updateHud(); drawMinimap(); },
+  autopilot(on) { autopilot = !!on; const P = state.player; P.level = P.level || BOT_LEVELS.normal; P.ai = P.ai || { mode: 'idle', think: 0, goal: null, stuckT: 0, escape: null }; },
   renderMs() { const t = performance.now(); render(); return performance.now() - t; },
 };
 initSetup();

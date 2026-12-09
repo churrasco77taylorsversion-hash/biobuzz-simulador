@@ -159,7 +159,7 @@
   #camBar button.on{background:var(--orange);color:var(--on-orange)}
   #camBar .zl{color:var(--hud-muted);font-size:12px;align-self:center;padding:0 4px;min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
   .overlay{position:absolute;inset:0;background:rgba(8,11,20,.6);display:flex;align-items:center;justify-content:center;z-index:5}
-  .modal{background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:10px;box-shadow:0 6px 0 var(--shadow);padding:22px 26px;min-width:300px;max-width:640px;width:92vw;max-height:92vh;overflow:auto}
+  .modal{background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:10px;box-shadow:0 6px 0 var(--shadow);padding:22px 26px;min-width:300px;max-width:760px;width:94vw;max-height:92vh;overflow:auto}
   .modal h2{font-family:var(--px);font-weight:700;margin:0;font-size:28px;color:var(--orange)}
   .mhead{display:flex;gap:14px;align-items:center;margin-bottom:6px}
   .mhead img{width:60px;image-rendering:pixelated}
@@ -172,6 +172,22 @@
   .res td.p{text-align:right;font-weight:700;color:var(--score-red);font-variant-numeric:tabular-nums;white-space:nowrap}
   .res td.b{text-align:right;font-weight:700;color:var(--score-blue);font-variant-numeric:tabular-nums;white-space:nowrap}
   .res tr.total td{font-family:var(--px);font-size:24px;border-bottom:0;padding-top:12px}
+  .rtabs{display:flex;gap:6px;margin:4px 0 14px;border-bottom:2px solid var(--line)}
+  .rtabs button{border:0;background:transparent;color:var(--muted);font-family:var(--px);font-size:19px;padding:8px 14px;min-height:42px;border-radius:6px 6px 0 0;margin-bottom:-2px;border-bottom:3px solid transparent}
+  .rtabs button.on{color:var(--orange);border-bottom-color:var(--orange)}
+  .rtab{display:none}.rtab.on{display:block}
+  .strat{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:18px;align-items:start}
+  @media (max-width:640px){.strat{grid-template-columns:minmax(0,1fr)}}
+  #stratMap{width:100%;height:auto;border-radius:8px;display:block;border:2px solid var(--line)}
+  .slegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);margin-top:8px}
+  .slegend .dot{border-radius:50%}
+  .slegend .ring{background:transparent;border:2px dashed #e6b800}
+  .kv2{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .kv2 span{color:var(--muted)} .kv2 b{font-variant-numeric:tabular-nums;text-align:right}
+  .sh{font-family:var(--px);font-weight:500;font-size:20px;margin:18px 0 8px;color:var(--ink)}
+  .tips{margin:0;padding-left:22px;font-size:14.5px;line-height:1.5}
+  .tips li{margin:0 0 9px;padding-left:4px}
+  .tips li::marker{color:var(--orange);font-family:var(--px);font-weight:700}
   .winner{font-family:var(--px);font-size:22px;margin:4px 0 8px}
   .rp{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 6px}
   .rp span{padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--field);border:1px solid var(--line);color:var(--muted)}
@@ -229,6 +245,13 @@
             <label><input type="radio" name="intakeMode" value="none"><span data-i18n="intakeNone"></span></label>
           </div>
           <p class="hint" id="intakeHint"></p>
+          <span class="lbl" data-i18n="lblPick"></span>
+          <div class="seg" role="radiogroup">
+            <label><input type="radio" name="pickTypes" value="both"><span data-i18n="pickBoth"></span></label>
+            <label><input type="radio" name="pickTypes" value="pollen"><span data-i18n="pickPollen"></span></label>
+            <label><input type="radio" name="pickTypes" value="nectar"><span data-i18n="pickNectar"></span></label>
+          </div>
+          <p class="hint" id="pickHint"></p>
           <div id="formRobot"></div>
         </div>
 
@@ -353,9 +376,23 @@
       <div class="mhead"><img src="logo.png" alt=""><h2 data-i18n="resTitle"></h2></div>
       <div class="winner" id="resWin"></div>
       <div class="sub" id="resSub"></div>
-      <table class="res" id="resTable"></table>
-      <div class="rp" id="rpBox"></div>
-      <div class="note" id="resNote"></div>
+      <div class="rtabs" role="tablist">
+        <button class="on" data-rtab="resScore" role="tab" data-i18n="tabScore"></button>
+        <button data-rtab="resStrat" role="tab" data-i18n="tabStrat"></button>
+      </div>
+      <div class="rtab on" id="resScore">
+        <table class="res" id="resTable"></table>
+        <div class="rp" id="rpBox"></div>
+        <div class="note" id="resNote"></div>
+      </div>
+      <div class="rtab" id="resStrat">
+        <div class="strat">
+          <div><canvas id="stratMap" width="560" height="560"></canvas><div class="slegend" id="stratLegend"></div></div>
+          <div class="sstats" id="stratStats"></div>
+        </div>
+        <h3 class="sh" data-i18n="recHead"></h3>
+        <ol class="tips" id="stratTips"></ol>
+      </div>
       <div class="btns">
         <button class="btn go" id="btnAgain" style="font-size:20px" data-i18n="again"></button>
         <button class="btn" id="btnBack" data-i18n="changeSettings"></button>
