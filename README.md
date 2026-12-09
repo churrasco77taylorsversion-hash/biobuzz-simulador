@@ -2,65 +2,52 @@
 
 # Redstoners Biobuzz Season Simulator
 
-Simulador del match BIOBUZZ (FTC 2026‑27) del equipo Redstoners. Interfaz en inglés por defecto, con botón para cambiar a español, y modo claro u oscuro.
+Herramienta del equipo Redstoners para **reuniones de alianza** en BIOBUZZ (FIRST Tech Challenge 2026‑27, Manual TU12). Sirve para armar en 2 minutos, con el compañero, el plan del match con datos medidos: quién lanza, dónde arranca cada robot, qué hace en AUTO, en TELEOP y al final, y cuántos puntos y RP se pueden esperar.
 
-Simulador 3D en el navegador para practicar el TELEOP (2:00) de **BIOBUZZ** (FIRST Tech Challenge, temporada 2026‑27, Manual TU12).
-Configuras los parámetros de tu lanzador y de tu robot, conduces una caja genérica con ruedas durante 2 minutos y al final ves el puntaje del equipo.
+Interfaz en inglés por defecto, con botón para cambiar a español, y modo claro u oscuro. Funciona en el celular.
 
-## Cómo usarlo
+**Abrir en línea:** https://churrasco77taylorsversion-hash.github.io/biobuzz-simulador/
 
-**Jugar en línea:** https://churrasco77taylorsversion-hash.github.io/biobuzz-simulador/
+También puedes descargar el repositorio y abrir `index.html` con doble clic (Chrome, Edge o Firefox).
 
-O bien, descarga el repositorio y abre `index.html` con doble clic (Chrome, Edge o Firefox). No necesita servidor ni internet.
+## Secciones
 
-## Qué incluye
+- **Plan del match:** eliges el match, la alianza (roja o azul), tu robot y el compañero. Te devuelve:
+  - una hoja con el puntaje típico y su rango (bajo y alto) y los RP alcanzables (SWARM, POLLINATOR 1 y 2);
+  - un mapa con los dos robots: posición inicial legal (G304), ruta del AUTO, ciclo del TELEOP, puntos de tiro ① ②, FLOWER asignada, zona de trabajo de cada uno y lugar de PARK;
+  - una tarjeta por robot (Inicio, AUTO, TELEOP, De 1:00 al final) y los acuerdos de alianza.
 
-- **Planificador de estrategia (página de inicio):** indicas alianza, si tu robot tiene shooter, qué AUTO hará (ninguno, LEAVE + PARK o lanzar + PARK), si alcanza a colocar en las FLOWERS, si saca POLLEN de su base y qué tiene tu compañero. Te devuelve el rol recomendado, la posición inicial legal (G304), la ruta del AUTO, los puntos de tiro ① ②, el ciclo del TELEOP, el plan del último minuto, el reparto con la alianza, el puntaje estimado y los RP alcanzables, todo dibujado en un mapa. Con «Ver a mi robot jugarlo» o «Ver la alianza completa» el plan se juega solo, sin conducir: AUTO de 30 s (con LEAVE, AUTO PARK y TIP), transición, TELEOP y final, con las rutas dibujadas en el campo y velocidad 1×, 2× o 4×.
-- **Parámetros de lanzamiento:** altura, ángulo, offset de mira, diámetro y RPM del flywheel, coeficiente de arrastre y desviaciones estándar de velocidad, ángulo y mira. Una gráfica lateral muestra a qué distancia conviene tirar.
-- **Parámetros del robot:** velocidad máxima (m/s), aceleración (m/s²), velocidad de giro, tiempo entre lanzamientos, tiempo para agarrar cada pelota del piso y tiempo para colocar en una FLOWER.
-- **Tracción:** Mecanum Drive (se mueve en cualquier dirección) o Tank Drive (solo avanza/retrocede y gira, con orugas).
-- **Recolección:** automática (intake siempre encendido), manual (recoge solo mientras mantienes Shift/J) o sin recolección del piso (solo saca POLLEN de las FLOWERS).
-- **Piezas que puede agarrar:** ambas, solo POLLEN o solo NECTAR.
-- **Estrategia al final del match:** mapa con el recorrido, tiros (limpios, fallos, borde) y recogidas, estadísticas (precisión, ciclos, distancia, tiempo detenido) y recomendaciones para el equipo.
-- **Bots opcionales:** compañero rojo, 2 rivales azules o match completo 2 vs 2, con nivel fácil, normal o difícil. Los bots recogen, lanzan a su HIVE, colocan NECTAR en las FLOWERS después de 1:00 y vuelven a hacer PARK al final.
-- **Campo 3D** con las medidas del manual: HIVE con TIP biestable, 4 FLOWERS, GARDENS, LOADING ZONES y elementos (40 POLLEN, NECTAR rojo y azul).
-- **Física del tiro** con gravedad y arrastre cuadrático; entrada limpia, rebote en el borde o fallo según el pentágono de la abertura de la CELL.
-- **Reglas:** TIP vacía la CELL y libera un NECTAR en tu LOADING ZONE; a 1:00 entra todo el NECTAR restante; NECTAR en FLOWER antes de 1:00 = MAJOR FOUL (G410); máximo 4 elementos (G407); no se puede controlar NECTAR rival (G408).
-- **Puntaje** según la tabla 10‑2 (TIP 20, CELL 2, bonus NECTAR inferior 5, FLOWER propia 2, GARDEN 1, PARK 5) y RP de POLLINATOR.
-- Cuatro cámaras (piloto, seguimiento, cenital y público) con zoom y giro de la vista, minimapa, trayectoria prevista y sonidos de match.
+  Botones:
+  - **Compartir link**: tu compañero abre el mismo plan, con su robot como "nuestro".
+  - **Imprimir / PDF**: imprime solo la hoja del plan.
+  - **Ver el plan en 3D**: animación autónoma de los dos robots. El motor 3D se carga solo cuando lo pides.
+- **Comparar:** todos los repartos de roles posibles (shooter, alimentador, GARDEN + FLOWERS, apoyo), ordenados por puntaje, con TIPS y RP. Puedes elegir cualquiera para el plan. Incluye los puntos por minuto de cada robot en cada mecanismo.
+- **Equipos:** un perfil por robot: el tuyo y cada compañero que scoutees. Guarda shooter, AUTO y su confiabilidad, intake de piso, si saca de las FLOWERS, si llega arriba, qué piezas maneja, tiempo de ciclo, precisión, velocidad y rango de tiro. Cada dato indica si es *estimado*, *ingresado*, *cronometrado* o *calibrado*. Los perfiles se exportan e importan en JSON.
+- **Lanzador:** anotas tiros reales (distancia, RPM, cuántos entraron de cuántos) y la herramienta:
+  - ajusta la eficiencia real del flywheel, con física de tiro con arrastre;
+  - avisa si las filas no concuerdan entre sí;
+  - marca las distancias a las que el ángulo del hood no permite que la pieza caiga en la CELL;
+  - genera una tabla distancia → RPM lista para copiar en Java (`SHOT_TABLE`);
+  - aplica la precisión y el rango medidos a tu perfil.
+- **Cronómetro:** pensado para el celular en la práctica. Botones grandes: Nuevo ciclo, Cargado, Entró, Falló, Deshacer. Calcula el ciclo promedio, el mejor, la desviación, el tiempo de recoger y de anotar, la precisión y el ciclo normalizado a 4 piezas. Las sesiones se guardan, se exportan en CSV y se aplican al perfil.
 
-## Controles
+## Modelo de puntaje (supuestos)
 
-| Tecla | Acción |
-|---|---|
-| W A S D | Mover relativo a la cámara (Mecanum) · en Tank: W/S avanzar, A/D girar |
-| Q / E, ← / → | Girar |
-| Espacio | Lanzar |
-| I | Intake on/off (modo automático) |
-| Shift / J (mantener) | Recoger (modos manual y sin piso) |
-| R | Colocar en la FLOWER de enfrente |
-| G | Soltar elemento al piso |
-| Tab | Rotar orden de la carga |
-| ↑ / ↓ | RPM ±100 en vivo |
-| 1 – 4 / C | Elegir o recorrer cámaras |
-| Rueda del mouse / + − | Zoom |
-| Arrastrar con el mouse | Girar la vista (doble clic o 0 para restablecer) |
-| T | Mostrar/ocultar trayectoria |
-| P / Esc | Pausa |
+- TELEOP de 120 s, menos 7 s para ir al PARK (24 s si también coloca en la FLOWER) y 4 s de margen.
+- Un shooter anota `ciclos × 4 × precisión`; con alimentador su ciclo baja al 72 %. El GARDEN se llena hasta 24 piezas. Tope de 56 piezas lanzadas por alianza.
+- TIP: la primera necesita 1 pieza si el AUTO no la logró; las siguientes, 6 POLLEN (150 g; la masa para un TIP no está en el manual).
+- AUTO: LEAVE 3 + AUTO PARK 5, multiplicados por la confiabilidad. La probabilidad de TIP en AUTO es `confiabilidad × (1 − (1 − precisión)⁴)`.
+- Escenarios: bajo = precisión ×0,8 y ciclo ×1,2; alto = precisión ×1,12 y ciclo ×0,88.
+- La animación 3D muestra la idea del plan con fallos al azar; no predice el match.
 
-Gamepad: stick izq. mover, stick der. girar, RT/A lanzar, X colocar, B soltar, Y rotar, LB intake, cruceta ↑↓ RPM, cruceta ←→ zoom, Back cámara, Start pausa.
+## Datos
 
-## Supuestos
-
-- Velocidad de salida = ½ · π · D · RPM / 60 (un flywheel).
-- Masa del POLLEN 25 g; masa del NECTAR 45 g (no figura en el manual).
-- La masa necesaria para un TIP no está en el manual: es ajustable (150 g por defecto).
-- Los bots usan un lanzador fijo (65°, 2350 RPM, flywheel de 90 mm). No se simula el período AUTO.
+Todo se guarda en el navegador (localStorage). Para pasarlo a otro dispositivo, exporta los equipos o comparte el link del plan.
 
 ## Archivos
 
-- `index.html` – interfaz (ajustes, HUD, resultados)
-- `sim.js` – motor: campo 3D, física, reglas y puntaje
-- `three.min.js` – [three.js](https://threejs.org) r159 (licencia MIT)
-
-Proyecto no oficial; BIOBUZZ y FIRST son marcas de sus respectivos dueños.
+- `index.html`: estructura y estilos (incluye la hoja para imprimir).
+- `app.js`: perfiles, motor de plan de alianza, comparador, calibración y cronómetro.
+- `sim.js`: motor 3D de la animación (campo, física, robots autónomos con A*).
+- `i18n.js`: textos en inglés y español.
+- `three.min.js`: Three.js local. Si falta, se usa el CDN.
